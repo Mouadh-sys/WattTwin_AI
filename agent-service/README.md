@@ -72,7 +72,7 @@ API boundary -> Application service -> AgentRunner -> LLM adapter
                                       v
                            OutputValidator
                                       |
-                           Human decision / audit
+                           Recommendation to WattTwin backend
 ```
 
 The LLM does not receive direct access to the database, PLC, Modbus, trust thresholds,
@@ -131,7 +131,7 @@ uvicorn agent_service.main:app --host 127.0.0.1 --port 8100
 ```
 
 The development API keys are printed once at startup when no explicit key configuration is
-provided. Use the generated engineer/approver/auditor keys according to their roles.
+provided. They are for agent-service operations only; recommendation decisions are backend-only.
 
 Example API request:
 
@@ -163,7 +163,7 @@ The `mock` and `mock_adversarial:<attack>` modes are for tests/demo only.
 3. **State machine:** the model-visible tool list and gateway enforcement use the same policy function.
 4. **Untrusted data handling:** tool output is wrapped as untrusted data; suspicious free text is normalized/redacted.
 5. **Output validation:** recommendation claims are schema-checked and numeric references are resolved against tool results from the current run.
-6. **Human approval:** a separate human-only API action; service/agent identities cannot approve.
+6. **Human approval:** this service has no decision use case; only the WattTwin backend can approve or reject.
 7. **Audit trail:** append-only SQLite tables with a SHA-256 hash chain. This is tamper-evident, not tamper-proof against a privileged database administrator.
 8. **Simulation-only scope:** approval is a simulation hand-off; there is no PLC write path in this service.
 

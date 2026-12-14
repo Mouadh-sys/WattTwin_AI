@@ -31,4 +31,11 @@ class TestApi(unittest.TestCase):
         r = self.c.post("/api/v1/agent/runs", json={"experiment_id": "exp_normal"}, headers=self.h("e"))
         self.assertEqual(r.status_code, 202)
         self.assertEqual(self.c.post("/api/v1/agent/runs", json={"experiment_id": "x; drop"}, headers=self.h("e")).status_code, 422)
-        self.assertEqual(self.c.post("/api/v1/agent/recommendations/rec_x/decision", json={"decision": "APPROVED", "rationale": "long enough text"}, headers=self.h("s")).status_code, 403)
+        for principal in ("s", "a"):
+            response = self.c.post(
+                "/api/v1/agent/recommendations/rec_x/decision",
+                json={"decision": "APPROVED", "rationale": "long enough text"},
+                headers=self.h(principal),
+            )
+            self.assertEqual(response.status_code, 403)
+            self.assertEqual(response.json()["code"], "BACKEND_APPROVAL_ONLY")

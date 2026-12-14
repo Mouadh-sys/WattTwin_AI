@@ -1,4 +1,4 @@
-"""SQLite persistence: runs, tool calls, recommendations, decisions + hash-chained audit log.
+"""SQLite persistence: runs, tool calls, recommendations + hash-chained audit log.
 
 SQLite keeps the microservice self-contained and testable; the repository layer is small
 so it can be swapped for PostgreSQL (the platform standard) without touching the domain.
@@ -28,9 +28,6 @@ CREATE INDEX IF NOT EXISTS ix_tool_calls_run ON tool_calls(run_id, seq);
 CREATE TABLE IF NOT EXISTS recommendations (
   recommendation_id TEXT PRIMARY KEY, run_id TEXT NOT NULL, experiment_id TEXT NOT NULL,
   status TEXT NOT NULL, created_at TEXT NOT NULL, doc TEXT NOT NULL);
-CREATE TABLE IF NOT EXISTS decisions (
-  decision_id TEXT PRIMARY KEY, recommendation_id TEXT NOT NULL UNIQUE,
-  user_id TEXT NOT NULL, decision TEXT NOT NULL, rationale TEXT NOT NULL, ts TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS audit_events (
   seq INTEGER PRIMARY KEY AUTOINCREMENT, event_id TEXT NOT NULL UNIQUE, ts TEXT NOT NULL,
   run_id TEXT, experiment_id TEXT, actor_type TEXT NOT NULL, actor_id TEXT NOT NULL,
@@ -114,17 +111,6 @@ class Database:
         else:
             rows = self._exec("SELECT doc FROM recommendations ORDER BY created_at DESC")
         return [json.loads(r["doc"]) for r in rows]
-
-    def save_decision(self, d: dict[str, Any]) -> bool:
-        """UNIQUE(recommendation_id): a recommendation can be decided exactly once."""
-        try:
-            self._exec(
-                "INSERT INTO decisions(decision_id,recommendation_id,user_id,decision,rationale,ts) VALUES(?,?,?,?,?,?)",
-                (d["decision_id"], d["recommendation_id"], d["user_id"], d["decision"], d["rationale"], d["ts"]),
-            )
-            return True
-        except sqlite3.IntegrityError:
-            return False
 
     # --- audit ---------------------------------------------------------------
     def append_audit(

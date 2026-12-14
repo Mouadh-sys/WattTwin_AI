@@ -14,7 +14,7 @@ from ..core.errors import AuthError, ForbiddenError
 
 PERMISSIONS: dict[str, frozenset[str]] = {
     "engineer": frozenset({"runs:create", "runs:read", "recs:read", "synthetic:reset"}),
-    "approver": frozenset({"runs:read", "recs:read", "recs:decide"}),
+    "approver": frozenset({"runs:read", "recs:read"}),
     "auditor": frozenset({"runs:read", "recs:read", "audit:read"}),
     "service": frozenset({"runs:create", "runs:read", "recs:read"}),
     "agent": frozenset(),  # the agent has tool access only via the gateway; no REST permission at all
@@ -28,8 +28,6 @@ class Principal:
     roles: frozenset[str]
 
     def can(self, perm: str) -> bool:
-        if perm == "recs:decide" and self.type != "human":
-            return False  # approval is a human act, never a service/agent act
         return any(perm in PERMISSIONS.get(r, frozenset()) for r in self.roles)
 
 

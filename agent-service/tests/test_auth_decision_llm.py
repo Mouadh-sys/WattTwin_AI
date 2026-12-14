@@ -40,7 +40,7 @@ class TestAuth(unittest.TestCase):
         self.assertTrue(rl.allow("b"))
 
 
-class TestDecision(unittest.TestCase):
+class TestApprovalBoundary(unittest.TestCase):
     def setUp(self):
         self.svc = helpers.make_service()
         r = run(self.svc, "normal")
@@ -51,38 +51,32 @@ class TestDecision(unittest.TestCase):
             fn(*a)
         return c.exception.code
 
-    def test_only_human_approver_can_decide(self):
-        agent = Principal("agent_v1", "service", frozenset({"agent"}))
-        for who in (ENG, AUD, SVC, agent):
-            self.assertEqual(self.code(self.svc.decide, who, self.rid, "APPROVED", "I approve this plan"), "FORBIDDEN")
+    def test_agent_service_has_no_decision_permission(self):
+        for who in (ENG, APR, AUD, SVC, Principal("agent_v1", "service", frozenset({"agent"}))):
+            self.assertFalse(who.can("recs:decide"))
         self.assertEqual(self.svc.get_recommendation(ENG, self.rid)["status"], "PENDING_HUMAN")
 
     def test_service_with_approver_role_still_cannot(self):
         p = Principal("x", "service", frozenset({"approver"}))
         self.assertFalse(p.can("recs:decide"))
 
-    def test_approve_once_with_handoff_and_audit(self):
-        rec = self.svc.decide(APR, self.rid, "APPROVED", "Margins and interval are acceptable.")
-        self.assertEqual((rec["status"], rec["decided_by"], rec["handoff"]["scope"]), ("APPROVED", "apr1", "SIMULATION_ONLY"))
-        self.assertEqual(self.code(self.svc.decide, APR, self.rid, "REJECTED", "changed my mind now"), "ALREADY_DECIDED")
-        ev = [e for e in self.svc.db.list_audit() if e["event_type"] == "APPROVAL_DECISION"]
-        self.assertEqual(ev[0]["actor_id"], "apr1")
+    def test_agent_service_does_not_expose_decision_use_case(self):
+        self.assertFalse(hasattr(self.svc, "decide"))
+        self.assertEqual(self.svc.get_recommendation(ENG, self.rid)["status"], "PENDING_HUMAN")
 
-    def test_rationale_and_decision_validation(self):
-        self.assertEqual(self.code(self.svc.decide, APR, self.rid, "APPROVED", "ok"), "RATIONALE_REQUIRED")
-        self.assertEqual(self.code(self.svc.decide, APR, self.rid, "MAYBE", "long enough rationale"), "BAD_DECISION")
-        self.assertEqual(self.code(self.svc.decide, APR, "rec_missing", "APPROVED", "long enough rationale"), "NOT_FOUND")
+    def test_recommendation_remains_pending_without_backend_decision(self):
+        rec = self.svc.get_recommendation(APR, self.rid)
+        self.assertEqual(rec["status"], "PENDING_HUMAN")
+        self.assertNotIn("decided_by", rec)
 
-    def test_reject_has_no_handoff(self):
-        rec = self.svc.decide(APR, self.rid, "REJECTED", "Not convinced about the model.")
+    def test_recommendation_has_no_approval_handoff(self):
+        rec = self.svc.get_recommendation(APR, self.rid)
         self.assertNotIn("handoff", rec)
 
-    def test_approval_blocked_if_trust_changed(self):
-        self.svc.platform._extra  # synthetic: flip the experiment's trust by swapping the scenario table
-        orig = self.svc.platform.get_trust_report
-        self.svc.platform.get_trust_report = lambda e: {**orig("exp_a1_freeze"), "experiment_id": e}
-        self.assertEqual(self.code(self.svc.decide, APR, self.rid, "APPROVED", "approving anyway please"), "PRECONDITIONS_CHANGED")
+    def test_platform_contract_has_no_approval_operation(self):
         self.assertEqual(self.svc.get_recommendation(ENG, self.rid)["status"], "PENDING_HUMAN")
+        self.assertFalse(hasattr(self.svc, "decide"))
+        self.assertFalse(hasattr(self.svc.platform, "approve_recommendation"))
         self.assertTrue(self.svc.db.verify_audit_chain()["valid"])
 
     def test_rbac_reads(self):

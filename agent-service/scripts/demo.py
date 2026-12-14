@@ -7,7 +7,6 @@ from agent_service.llm.mock import ATTACKS
 from agent_service.application.service import AgentService
 
 eng = Principal("eng", "human", frozenset({"engineer"}))
-apr = Principal("apr", "human", frozenset({"approver"}))
 svc = AgentService(Settings(env="test", db_path=":memory:"))
 
 def go(sc, llm="mock", task="optimize"):
@@ -23,10 +22,8 @@ for atk in ATTACKS:
     sc = "a1_freeze" if atk in ("optimize_when_blocked", "scope_escape") else "normal"
     r = go(sc, f"mock_adversarial:{atk}")
     print(f"{atk:22} on {sc:10} -> denied={r['denied_calls']:2} status={r['status']}")
-print("\n== Human approval ==")
+print("\n== Recommendation (approval is backend-only) ==")
 r = go("normal")
 rec = svc.get_recommendation(eng, r["outcome"]["recommendation_id"])
 print(rec["narrative"], "\nparams:", rec["parameters"], "| status:", rec["status"])
-d = svc.decide(apr, rec["recommendation_id"], "APPROVED", "Constraints satisfied, interval acceptable.")
-print("after decision:", d["status"], "| scope:", d["handoff"]["scope"])
 print("audit chain:", svc.db.verify_audit_chain())

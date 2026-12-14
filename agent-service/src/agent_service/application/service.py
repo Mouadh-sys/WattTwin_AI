@@ -1,4 +1,4 @@
-"""AgentService: run lifecycle, recommendation store, human decision. Framework-agnostic."""
+"""AgentService: run lifecycle and recommendation store. Framework-agnostic."""
 
 from __future__ import annotations
 
@@ -173,38 +173,3 @@ class AgentService:
         if not isinstance(self.platform, SyntheticPlatform) or self.settings.env == "production":
             raise ForbiddenError("only available with the synthetic platform", code="NOT_SYNTHETIC")
         self.platform.reset()
-
-    # ------------------------------------------------------------------ human decision
-    def decide(self, who: Principal, rid: str, decision: str, rationale: str) -> dict[str, Any]:
-        """Separate backend authorization step: only a human approver; the agent cannot reach this."""
-        authorize(who, "recs:decide")
-        rec = self.db.get_recommendation(rid)
-        if rec is None:
-            raise NotFoundError("recommendation not found")
-        if decision not in ("APPROVED", "REJECTED"):
-            raise PolicyError("bad decision", code="BAD_DECISION")
-        rationale, _ = sanitize_text(rationale, 500)
-        if len(rationale) < 10:
-            raise PolicyError("a justified rationale (>= 10 chars) is required", code="RATIONALE_REQUIRED")
-        if rec["status"] != "PENDING_HUMAN":
-            raise ConflictError("recommendation already decided", code="ALREADY_DECIDED")
-        if decision == "APPROVED":  # re-verify the world has not changed since the agent ran
-            exp = rec["experiment_id"]
-            trusted = self.platform.get_trust_report(exp)["overall_state"] == "TRUSTED"
-            cand = next((c for c in self.platform.get_candidate_results(exp)["candidates"] if c["candidate_id"] == rec["selected_candidate_id"]), None)
-            if not trusted or cand is None or cand["validation"]["status"] != "ACCEPTED":
-                self.db.append_audit(actor_type=who.type, actor_id=who.id, event_type="APPROVAL_DECISION", outcome="DENIED",
-                                     run_id=rec["run_id"], experiment_id=exp, result_ref=rid, reason_code="PRECONDITIONS_CHANGED")
-                raise ForbiddenError("trust or validation changed since the recommendation was produced", code="PRECONDITIONS_CHANGED")
-        d = {"decision_id": "dec_" + uuid.uuid4().hex[:10], "recommendation_id": rid, "user_id": who.id,
-             "decision": decision, "rationale": rationale, "ts": utcnow()}
-        if not self.db.save_decision(d):
-            raise ConflictError("recommendation already decided", code="ALREADY_DECIDED")
-        rec.update(status=decision, decided_by=who.id, decided_at=d["ts"], decision_rationale=rationale)
-        if decision == "APPROVED":
-            rec["handoff"] = {"consumer": "experiment_runner", "scope": "SIMULATION_ONLY",
-                              "parameters": rec["parameters"], "note": "This service never writes to the PLC."}
-        self.db.save_recommendation(rec)
-        self.db.append_audit(actor_type=who.type, actor_id=who.id, event_type="APPROVAL_DECISION", outcome=decision,
-                             run_id=rec["run_id"], experiment_id=rec["experiment_id"], result_ref=rid)
-        return rec

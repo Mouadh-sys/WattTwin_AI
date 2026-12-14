@@ -40,18 +40,13 @@ class RunCreate(BaseModel):
     operator_note: str | None = Field(None, max_length=300)
 
 
-class DecisionBody(BaseModel):
-    decision: Literal["APPROVED", "REJECTED"]
-    rationale: str = Field(min_length=10, max_length=500)
-
-
 def _authenticator(settings: Settings) -> ApiKeyAuthenticator:
     if settings.api_keys_json:
         return ApiKeyAuthenticator.from_json(settings.api_keys_json)
     if settings.env == "production":
         raise RuntimeError("WATTTWIN_AGENT_API_KEYS_JSON is required in production (fail closed)")
     entries, shown = [], []
-    for pid, roles in (("dev-engineer", ["engineer"]), ("dev-approver", ["approver"]), ("dev-auditor", ["auditor"])):
+    for pid, roles in (("dev-engineer", ["engineer"]), ("dev-auditor", ["auditor"])):
         token, h = generate_key()
         entries.append({"id": pid, "type": "human", "roles": roles, "key_sha256": h})
         shown.append(f"  {pid:13} {token}")
@@ -143,8 +138,11 @@ def create_app(settings: Settings | None = None, service: AgentService | None = 
         return svc.get_recommendation(who, rid)
 
     @app.post(pre + "/recommendations/{rid}/decision")
-    def decide(rid: str, body: DecisionBody, who: Principal = P) -> dict:
-        return svc.decide(who, rid, body.decision, body.rationale)
+    def decide(_: Principal = P) -> dict:
+        raise ForbiddenError(
+            "recommendation decisions are managed by the WattTwin backend",
+            code="BACKEND_APPROVAL_ONLY",
+        )
 
     @app.get(pre + "/audit")
     def audit(run_id: str | None = None, limit: int = 200, who: Principal = P) -> list[dict]:
