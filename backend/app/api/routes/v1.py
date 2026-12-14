@@ -378,5 +378,11 @@ def services(request: Request, _: Principal = ANY) -> list[dict[str, Any]]:
             "integrated: results are simulated by the analytical plant model.",
         },
         {"id": "openplc", "name": "OpenPLC", "status": "NOT CONFIGURED"},
+        {
+            "id": "modbus",
+            "name": "Modbus TCP",
+            "status": "NOT CONFIGURED",
+            "details": "No Modbus TCP connection is configured; telemetry is simulated by the plant model.",
+        },
         agent,
     ]

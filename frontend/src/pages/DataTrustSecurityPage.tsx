@@ -24,7 +24,11 @@ export const DataTrustSecurityPage: React.FC = () => {
     activeAttack,
     triggerSecurityScenario,
     restoreSecurityNominal,
+    systemServices,
   } = useSimulation();
+  const modbusConnected =
+    systemServices.find((service) => service.id === 'modbus')?.status === 'ONLINE' &&
+    systemServices.find((service) => service.id === 'openplc')?.status === 'ONLINE';
 
   const [events, setEvents] = useState<any[]>([]);
   const [selectedScenarioTab, setSelectedScenarioTab] = useState<SecurityScenarioType>('sensor_spoofing');
@@ -173,7 +177,9 @@ export const DataTrustSecurityPage: React.FC = () => {
             {
               id: 'sensor_spoofing',
               title: 'A1. False Sensor Data Injection',
-              subtitle: 'Altered Modbus power values on M-102',
+              subtitle: modbusConnected
+                ? 'Power signal injection · Modbus connected'
+                : 'Simulated power values · Modbus not connected',
               desc: 'Injects +5.5 kW artificial power spike to fool optimizer into detecting machine degradation.',
             },
             {
@@ -239,9 +245,11 @@ export const DataTrustSecurityPage: React.FC = () => {
       <div className="rounded-xl border border-slate-800 bg-[#0d131f] overflow-hidden">
         <div className="p-4 border-b border-slate-800 flex items-center justify-between">
           <h4 className="text-xs font-bold uppercase tracking-wider text-slate-300">
-            Real-time Sensor Monitoring & Trust Table
+            Simulation Telemetry Monitoring & Trust Table
           </h4>
-          <span className="text-xs font-mono text-slate-400">9 Modbus Inputs Monitored</span>
+          <span className="text-xs font-mono text-slate-400">
+            {sensors.length} monitored signals · Modbus {modbusConnected ? 'connected' : 'not connected'}
+          </span>
         </div>
 
         <div className="overflow-x-auto">

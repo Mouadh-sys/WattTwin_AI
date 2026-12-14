@@ -668,7 +668,6 @@ def make_recommendation(
             "throughputSatisfied": not any(v["constraint_id"] == "MIN_THROUGHPUT" for v in ev["violations"]),
             "qualitySatisfied": not any(v["constraint_id"] == "MAX_DEFECT" for v in ev["violations"]),
             "safetyInvariantsSatisfied": not any(v["constraint_id"] == "MAX_TEMPERATURE" for v in ev["violations"]),
-            "plcWriteIsolated": True,
         },
         "dataTrustStatus": (e.trust or {}).get("gate", "UNTRUSTED"),
         "confidenceInterval": f"[{gain['ci95_low']}, {gain['ci95_high']}] % (95%, n={ev['runs']})",

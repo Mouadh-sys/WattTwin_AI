@@ -225,7 +225,6 @@ export interface Recommendation {
     throughputSatisfied: boolean;
     qualitySatisfied: boolean;
     safetyInvariantsSatisfied: boolean;
-    plcWriteIsolated: boolean;
   };
   dataTrustStatus: TrustState;
   confidenceInterval: string;

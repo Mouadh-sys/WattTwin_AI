@@ -162,6 +162,13 @@ def test_manifest_and_immutability(c, H):
     assert c.post(f"{API}/experiments/{e['id']}/start", headers=H["engineer"]).status_code == 409
 
 
+def test_system_services_report_unconfigured_modbus(c, H):
+    services = {service["id"]: service for service in c.get(f"{API}/system/services", headers=H["engineer"]).json()}
+    assert services["openplc"]["status"] == "NOT CONFIGURED"
+    assert services["modbus"]["status"] == "NOT CONFIGURED"
+    assert "is configured" in services["modbus"]["details"]
+
+
 def test_same_seed_reproduces_same_numbers(c, H):
     a, b = run(c, H), run(c, H)
     assert a["metrics"]["totalEnergyKwh"] == b["metrics"]["totalEnergyKwh"]
