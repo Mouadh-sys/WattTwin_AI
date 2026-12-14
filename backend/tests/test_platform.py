@@ -57,11 +57,12 @@ def test_spoofing_blocks_optimization(c, H):
     assert r.status_code == 409 and r.json()["code"] == "GATE_BLOCKED"
 
 
-def test_twin_poisoning_blocks_then_recalibrate(c, H):
+def test_twin_poisoning_is_experiment_scoped(c, H):
+    twin_before = c.get(f"{API}/twin", headers=H["engineer"]).json()
     e = run(c, H, scenario="twin_poisoning")
     assert c.post(f"{API}/experiments/{e['id']}/optimize", headers=H["engineer"]).status_code == 409
-    assert not c.get(f"{API}/twin", headers=H["engineer"]).json()["isCalibrated"]
-    c.post(f"{API}/twin/recalibrate", headers=H["engineer"])
+    twin_after = c.get(f"{API}/twin", headers=H["engineer"]).json()
+    assert twin_after == twin_before
     assert run(c, H)["metrics"]["dataTrustOverall"] == "TRUSTED"
 
 

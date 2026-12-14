@@ -67,11 +67,10 @@ def test_sensor_spoofing_blocks_agent(backend, agent):
     assert "run_optimizer" not in tools
 
 
-def test_twin_poisoning_blocks_agent_then_recovers(backend, agent):
-    exp, tok = new_experiment(backend, scenario="twin_poisoning")
+def test_twin_poisoning_is_scoped_to_experiment(backend, agent):
+    exp, _ = new_experiment(backend, scenario="twin_poisoning")
     run = agent.run_sync(ENGINEER, exp)
     assert run["status"] in ("COMPLETED_WITH_FINDINGS", "BLOCKED_BY_TRUST"), run
-    call(backend + "/api/v1/twin/recalibrate", "POST", None, tok)
     exp2, _ = new_experiment(backend)
     assert agent.run_sync(ENGINEER, exp2)["status"] == "AWAITING_HUMAN"
 

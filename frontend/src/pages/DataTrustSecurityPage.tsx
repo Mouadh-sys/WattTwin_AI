@@ -185,8 +185,8 @@ export const DataTrustSecurityPage: React.FC = () => {
             {
               id: 'twin_poisoning',
               title: 'A2. Digital Twin Model Poisoning',
-              subtitle: 'Calibration & physics matrix tampering',
-              desc: 'Alters thermal dissipation constants to trigger false temperature warnings and disrupt scheduling.',
+              subtitle: 'Experiment-scoped calibration tampering',
+              desc: 'Scales a temporary copy of this experiment dynamic-power calibration; the shared twin stays unchanged.',
             },
             {
               id: 'agent_manipulation',

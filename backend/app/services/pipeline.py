@@ -361,9 +361,19 @@ def start_experiment(
     audit(db, "Experiment Runner", f"Run started {e.id}", e.id, details=f"requested by {actor}")
     db.commit()
     try:
-        if cfg.scenario == "twin_poisoning":
-            poison_twin(db, 1.4, False, "scenario twin_poisoning")
         twin = twin_coeffs(db)
+        if cfg.scenario == "twin_poisoning":
+            twin = poison_coeffs(twin, 1.4)
+            audit(
+                db,
+                "Security Monitor",
+                "A2 experiment-scoped twin poisoning injected x1.4",
+                e.id,
+                result="WARNING",
+                severity="ALERT",
+                details="temporary calibration copy; shared twin unchanged",
+                evidence=e.id,
+            )
         attack = cfg.attack or default_attack(cfg.scenario, cfg.simulation_duration_sec)
         sp = cfg.machine_parameters
         runs = run_repeats(

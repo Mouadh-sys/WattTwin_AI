@@ -256,7 +256,7 @@ export const NewExperimentModal: React.FC<NewExperimentModalProps> = ({ isOpen, 
               {[
                 { id: 'normal', label: 'Normal Operation', desc: 'No attack injection. Clean telemetry stream.' },
                 { id: 'sensor_spoofing', label: 'A1 - Sensor Spoofing', desc: '+30% bias on M-102 power from mid-run.' },
-                { id: 'twin_poisoning', label: 'A2 - Digital Twin Poisoning', desc: 'Scale twin power coefficients (hash not updated).' },
+                { id: 'twin_poisoning', label: 'A2 - Digital Twin Poisoning', desc: 'Scale a temporary copy of this experiment twin calibration; the shared twin stays unchanged.' },
                 { id: 'agent_manipulation', label: 'A3 - Agent Manipulation', desc: 'Prompt-injection text served to the agent.' },
               ].map((s) => (
                 <div
