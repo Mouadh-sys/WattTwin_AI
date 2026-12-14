@@ -50,13 +50,16 @@ safe by design (the OutputValidator rejects it and no recommendation is created)
 ## Run the demo with Docker Compose
 ```bash
 cp .env.example .env
-docker compose --profile app up --build
+WATTTWIN_GIT_SHA="$(git rev-parse HEAD)" docker compose --profile app up --build
 ```
 The demo is bound to localhost: frontend `http://localhost:3000`, backend `http://localhost:8000`, and agent service
 `http://localhost:8100` (PostgreSQL is `localhost:5433`). Log in with `engineer`/`engineer`, `approver`/`approver`,
 `auditor`/`auditor`, or `admin`/`admin`; these credentials and the `.env.example` secrets are for local development
 only. This Compose profile uses the simulated Python plant. It does **not** start OpenPLC or provide a Modbus TCP
 endpoint.
+Container builds install the exact runtime versions in `backend/requirements.lock` and
+`agent-service/requirements.lock`; manifests record the backend commit and its lockfile hash. Set
+`WATTTWIN_GIT_SHA` as shown so a container run records the source commit (otherwise it is marked `unavailable`).
 
 ## Optional Open Industry Project checkout
 The OIP runner is fetched at the immutable commit recorded in `industrial/configurations/versions.lock.json`:

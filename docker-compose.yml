@@ -19,7 +19,10 @@ services:
 
   backend:
     profiles: ["app"]
-    build: ./backend
+    build:
+      context: ./backend
+      args:
+        WATTTWIN_GIT_SHA: ${WATTTWIN_GIT_SHA:-unavailable}
     environment:
       WATTTWIN_ENV: ${WATTTWIN_ENV:-development}
       WATTTWIN_DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-watttwin}:${POSTGRES_PASSWORD:-watttwin_dev_only}@postgres:5432/${POSTGRES_DB:-watttwin}

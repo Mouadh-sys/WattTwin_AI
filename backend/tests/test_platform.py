@@ -157,6 +157,9 @@ def test_manifest_and_immutability(c, H):
     assert m["verification"] == {"present": True, "manifestIntact": True, "configIntact": True}
     assert m["manifest"]["seeds"] and m["manifest"]["simulated"] is True
     assert m["manifest"]["plant"] == "fakeplant-0.2.0"
+    assert len(m["manifest"]["dependencyLockHash"]) == 64
+    assert m["manifest"]["dependencyLockFiles"] == ["backend/requirements.lock"]
+    assert m["manifest"]["gitCommit"] == "unavailable" or len(m["manifest"]["gitCommit"]) == 40
     rv = c.post(f"{API}/experiments/{e['id']}/revise", json={"randomSeed": 7}, headers=H["engineer"]).json()
     assert rv["versionN"] == 2 and rv["parentId"] == e["id"] and rv["configHash"] != e["configHash"]
     assert c.post(f"{API}/experiments/{e['id']}/start", headers=H["engineer"]).status_code == 409

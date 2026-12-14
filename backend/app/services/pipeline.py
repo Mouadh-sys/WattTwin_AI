@@ -7,10 +7,15 @@ service reaches it only through `services/agent_gateway.py`.
 from __future__ import annotations
 
 import copy
+import hashlib
+import os
 import platform as _platform
+import re
 import secrets
+import subprocess
 import sys
 from datetime import UTC, datetime
+from pathlib import Path
 from statistics import mean, stdev
 from typing import Any
 
@@ -59,6 +64,9 @@ ORDER = [TrustState.TRUSTED, TrustState.SUSPECT, TrustState.UNTRUSTED]
 GATE_ACTION = {"TRUSTED": "PROCEED", "SUSPECT": "REQUEST_MORE_DATA", "UNTRUSTED": "BLOCK_OPTIMIZATION"}
 T95 = {1: 12.706, 2: 4.303, 3: 3.182, 4: 2.776, 5: 2.571, 6: 2.447, 7: 2.365, 8: 2.306, 9: 2.262}
 MAX_EXTRA_COLLECTIONS = 2
+REPO_ROOT = Path(__file__).resolve().parents[3]
+BACKEND_DIR = Path(__file__).resolve().parents[2]
+DEPENDENCY_LOCK = "backend/requirements.lock"
 
 
 class Conflict(Exception):
@@ -235,6 +243,34 @@ def _reason_dicts(reasons: list[Reason]) -> list[dict[str, Any]]:
     return [r.__dict__ | {"severity": r.severity.value} for r in reasons]
 
 
+def _reproducibility_metadata() -> dict[str, Any]:
+    commit = os.environ.get("WATTTWIN_GIT_SHA", "")
+    dirty: bool | None = None
+    if not re.fullmatch(r"[0-9a-f]{40}", commit):
+        try:
+            commit = subprocess.run(
+                ["git", "rev-parse", "HEAD"], cwd=REPO_ROOT, check=True, capture_output=True, text=True
+            ).stdout.strip()
+            dirty = bool(
+                subprocess.run(
+                    ["git", "status", "--porcelain"], cwd=REPO_ROOT, check=True, capture_output=True, text=True
+                ).stdout.strip()
+            )
+        except (FileNotFoundError, subprocess.CalledProcessError):
+            commit = "unavailable"
+
+    lock_digest = hashlib.sha256()
+    lock_digest.update(DEPENDENCY_LOCK.encode())
+    lock_digest.update(b"\0")
+    lock_digest.update((BACKEND_DIR / "requirements.lock").read_bytes())
+    return {
+        "gitCommit": commit,
+        "workingTreeDirty": dirty,
+        "dependencyLockHash": lock_digest.hexdigest(),
+        "dependencyLockFiles": [DEPENDENCY_LOCK],
+    }
+
+
 def build_manifest(
     e: Experiment,
     cfg: ExperimentConfig,
@@ -259,6 +295,7 @@ def build_manifest(
         "numpy": np.__version__,
         "platform": _platform.platform(),
         "simulated": True,
+        **_reproducibility_metadata(),
     }
     return body | {"manifestHash": sha256_hex(body)}
 

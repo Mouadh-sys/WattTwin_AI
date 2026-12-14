@@ -3,8 +3,10 @@ ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
 RUN useradd -r -u 10001 agent
 WORKDIR /app
 COPY pyproject.toml ./
+COPY requirements.lock ./
+RUN pip install --no-cache-dir -r requirements.lock
 COPY src ./src
-RUN pip install --no-cache-dir .
+RUN pip install --no-cache-dir --no-build-isolation --no-deps .
 USER agent
 EXPOSE 8100
 CMD ["uvicorn", "agent_service.main:app", "--host", "0.0.0.0", "--port", "8100"]
