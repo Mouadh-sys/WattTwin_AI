@@ -28,6 +28,7 @@ class RunResult:
     kpis: dict[str, float]
     frames: list[Frame] = field(default_factory=list)
     decisions: list[TrustDecision] = field(default_factory=list)
+    plant_version: str = ""
 
 
 def run_once(
@@ -89,7 +90,7 @@ def run_once(
         "watchdogTrips": float(o.watchdog_trips),
         "plcClamped": float(o.plc_clamped),
     }
-    return RunResult(seed, kpis, frames if keep_frames else [], decisions)
+    return RunResult(seed, kpis, frames if keep_frames else [], decisions, plant.version)
 
 
 def aggregate(results: list[RunResult]) -> dict[str, dict[str, float]]:

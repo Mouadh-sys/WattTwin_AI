@@ -36,7 +36,6 @@ from app.domain.models import (
     sha256_hex,
 )
 from app.domain.optimizer import propose
-from app.domain.plant import PlantSpec
 from app.domain.process_model import ModelCoeffs
 from app.domain.runner import aggregate, run_once, run_repeats
 from app.domain.trust import TWIN_COEFFS, TWIN_VERSION, Reason, gate_state
@@ -237,14 +236,19 @@ def _reason_dicts(reasons: list[Reason]) -> list[dict[str, Any]]:
 
 
 def build_manifest(
-    e: Experiment, cfg: ExperimentConfig, twin: ModelCoeffs, seeds: list[int], signer_pub_hash: str
+    e: Experiment,
+    cfg: ExperimentConfig,
+    twin: ModelCoeffs,
+    seeds: list[int],
+    signer_pub_hash: str,
+    plant_version: str,
 ) -> dict[str, Any]:
     """Everything needed to reproduce the run (report 5.6). Hashed so tampering is detectable."""
     body = {
         "experimentId": e.id,
         "configHash": e.config_hash,
         "seeds": seeds,
-        "plant": PlantSpec().version,
+        "plant": plant_version,
         "twin": TWIN_VERSION,
         "twinHash": coeffs_hash(twin),
         "validator": VALIDATOR_VERSION,
@@ -299,14 +303,14 @@ def start_experiment(db: Session, e: Experiment, actor: str, signer: VerdictSign
         }
         pub_hash = sha256_hex(signer_public_bytes(signer))
         e.run_info = {
-            "plant": PlantSpec().version,
+            "plant": first.plant_version,
             "twin": TWIN_VERSION,
             "twinHash": coeffs_hash(twin),
             "seeds": [r.seed for r in runs],
             "simulated": True,
             "baselineRuns": [r.kpis for r in runs],
             "extraWindows": 0,
-            "manifest": build_manifest(e, cfg, twin, [r.seed for r in runs], pub_hash),
+            "manifest": build_manifest(e, cfg, twin, [r.seed for r in runs], pub_hash, first.plant_version),
         }
         _store_frames(db, e, first, 0.0, 0)
         transition(e, "COMPLETED")
