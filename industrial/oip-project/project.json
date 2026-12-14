@@ -1,0 +1,14 @@
+{
+  "version": 7,
+  "name": "proj",
+  "scene": "scene.json",
+  "packages": [
+    "parts/oip.belt-conveyor",
+    "parts/oip.box-spawner",
+    "parts/oip.box",
+    "parts/oip.despawner"
+  ],
+  "program": [
+    "plc/program.st"
+  ]
+}

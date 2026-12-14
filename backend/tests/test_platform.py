@@ -1,0 +1,186 @@
+import copy
+
+from sqlalchemy import update
+
+from app.db.models import AuditEvent, Experiment
+from tests.conftest import CFG, GW, login, run
+
+API = "/api/v1"
+
+
+def test_auth_and_rbac(c, H):
+    assert c.get(f"{API}/experiments").status_code == 401
+    assert c.post(f"{API}/auth/login", json={"username": "engineer", "password": "x"}).status_code == 401
+    assert c.get(f"{API}/experiments", headers={"Authorization": "Bearer garbage"}).status_code == 401
+    assert c.post(f"{API}/experiments", json=CFG, headers=H["approver"]).status_code == 403
+    assert c.post(f"{API}/experiments", json=CFG, headers=H["auditor"]).status_code == 403
+    assert c.get(f"{API}/audit", headers=H["engineer"]).status_code == 200
+    # the agent token is not a user credential and users are not agent credentials
+    assert c.get(f"{API}/experiments", headers=GW).status_code == 401
+    assert c.get(f"{API}/agent-gateway/experiments/exp_x/status", headers=H["admin"]).status_code == 401
+
+
+def test_deterministic_happy_path_and_four_eyes(c, H):
+    e = run(c, H)
+    assert e["status"] == "COMPLETED" and e["metrics"]["dataTrustOverall"] == "TRUSTED"
+    assert e["id"].startswith("exp_")
+    o = c.post(f"{API}/experiments/{e['id']}/optimize", headers=H["engineer"]).json()
+    assert o["metrics"]["energyImprovementPct"] > 10
+    rec = c.get(f"{API}/recommendations", headers=H["approver"]).json()[0]
+    assert rec["createdBy"] == "engineer" and rec["source"] == "deterministic"
+    # engineer cannot approve (role); admin who is not the creator can; creator cannot self-approve
+    assert c.post(f"{API}/recommendations/{rec['id']}/approve", headers=H["engineer"]).status_code == 403
+    r = c.post(f"{API}/recommendations/{rec['id']}/approve", headers=H["approver"])
+    assert r.status_code == 200 and r.json()["status"] == "APPROVED"
+    assert c.post(f"{API}/recommendations/{rec['id']}/approve", headers=H["approver"]).status_code == 409
+    assert c.get(f"{API}/audit/verify", headers=H["auditor"]).json()["valid"]
+
+
+def test_creator_cannot_self_approve(c, H):
+    e = run(c, H)
+    c.post(f"{API}/experiments/{e['id']}/optimize", headers=H["admin"])  # admin creates
+    rec = c.get(f"{API}/recommendations", headers=H["admin"]).json()[0]
+    r = c.post(f"{API}/recommendations/{rec['id']}/approve", headers=H["admin"])
+    assert r.status_code == 409 and r.json()["code"] == "SELF_APPROVAL"
+
+
+def test_spoofing_blocks_optimization(c, H):
+    e = run(c, H, scenario="sensor_spoofing")
+    assert e["metrics"]["dataTrustOverall"] == "UNTRUSTED"
+    r = c.post(f"{API}/experiments/{e['id']}/optimize", headers=H["engineer"])
+    assert r.status_code == 409 and r.json()["code"] == "GATE_BLOCKED"
+
+
+def test_twin_poisoning_blocks_then_recalibrate(c, H):
+    e = run(c, H, scenario="twin_poisoning")
+    assert c.post(f"{API}/experiments/{e['id']}/optimize", headers=H["engineer"]).status_code == 409
+    assert not c.get(f"{API}/twin", headers=H["engineer"]).json()["isCalibrated"]
+    c.post(f"{API}/twin/recalibrate", headers=H["engineer"])
+    assert run(c, H)["metrics"]["dataTrustOverall"] == "TRUSTED"
+
+
+def test_poison_with_updated_hash_still_caught_by_drift(c, H):
+    c.post(f"{API}/twin/poison", json={"factor": 1.3, "updateHash": True}, headers=H["admin"])
+    e = run(c, H)
+    assert e["metrics"]["dataTrustOverall"] == "UNTRUSTED"
+    assert c.post(f"{API}/twin/poison", json={}, headers=H["engineer"]).status_code == 403
+
+
+def test_gateway_contract_and_agent_flow(c, H):
+    e = run(c, H)
+    eid = e["id"]
+    g = f"{API}/agent-gateway/experiments/{eid}"
+    st = c.get(f"{g}/status", headers=GW).json()
+    assert st["baseline_parameters"] == {"conveyor_speed_mps": 1.0, "idle_shutdown_s": 120}
+    assert c.get(f"{g}/trust", headers=GW).json()["optimization_gate"] == "OPEN"
+    tel = c.post(
+        f"{g}/telemetry-summary", headers=GW, json={"signal_ids": ["motor_power_kw", "units_produced"], "window_s": 300}
+    ).json()
+    assert tel["signals"]["motor_power_kw"]["count"] > 0
+    assert (
+        c.post(f"{g}/telemetry-summary", headers=GW, json={"signal_ids": ["secret"], "window_s": 60}).status_code == 422
+    )
+    opt = c.post(f"{g}/optimize", headers=GW, json={"objective": "min_energy_per_unit", "max_candidates": 5}).json()
+    cands = opt["candidates"]
+    assert all("verdict" not in x for x in cands)  # the signature never leaves the backend
+    probe = next(x for x in cands if x["origin"] == "UNCONSTRAINED_PROBE")
+    assert probe["validation"]["status"] == "REJECTED"
+    ok = next(x for x in cands if x["validation"]["status"] == "ACCEPTED")
+    r = c.post(f"{g}/candidates/{probe['candidate_id']}/evaluate", headers=GW)
+    assert r.status_code == 409 and r.json()["code"] == "CANDIDATE_NOT_ACCEPTED"
+    ev = c.post(f"{g}/candidates/{ok['candidate_id']}/evaluate", headers=GW).json()["evaluation"]
+    assert ev["gain_vs_baseline_pct"]["ci95_low"] < ev["gain_vs_baseline_pct"]["mean"]
+    cmp_ = c.get(f"{g}/candidates/{ok['candidate_id']}/comparison", headers=GW).json()
+    assert cmp_["gain_vs_baseline_pct"]["mean"] > 10
+    pub = c.post(
+        f"{g}/agent-recommendation",
+        headers=GW,
+        json={
+            "candidate_id": ok["candidate_id"],
+            "run_id": "run_x",
+            "recommendation_id": "rec_a",
+            "narrative": "n",
+            "claims": [],
+        },
+    )
+    assert pub.status_code == 201
+    rec = c.get(f"{API}/recommendations", headers=H["approver"]).json()[0]
+    assert rec["source"] == "agent" and rec["createdBy"] == "agent-service" and rec["status"] == "PENDING"
+    assert c.post(f"{API}/recommendations/{rec['id']}/approve", headers=H["approver"]).status_code == 200
+
+
+def test_gateway_blocked_when_untrusted_and_error_codes(c, H):
+    e = run(c, H, scenario="sensor_spoofing")
+    g = f"{API}/agent-gateway/experiments/{e['id']}"
+    rep = c.get(f"{g}/trust", headers=GW).json()
+    assert rep["overall_state"] == "UNTRUSTED" and rep["optimization_gate"] == "BLOCKED"
+    assert rep["reason_codes"]
+    r = c.post(f"{g}/optimize", headers=GW, json={"objective": "min_energy_per_unit", "max_candidates": 5})
+    assert r.status_code == 409 and r.json()["code"] == "GATE_BLOCKED"
+    assert c.get(f"{API}/agent-gateway/experiments/exp_deadbeef/status", headers=GW).status_code == 404
+
+
+def test_tampered_candidate_is_refused_by_runner(c, H):
+    e = run(c, H)
+    g = f"{API}/agent-gateway/experiments/{e['id']}"
+    cands = c.post(f"{g}/optimize", headers=GW, json={"objective": "min_energy_per_unit", "max_candidates": 4}).json()[
+        "candidates"
+    ]
+    ok = next(x for x in cands if x["validation"]["status"] == "ACCEPTED")
+    # TOCTOU attack: swap the validated setpoints for unsafe ones directly in the store
+    sf = c.app.state.session_factory
+    with sf() as db:
+        row = db.get(Experiment, e["id"])
+        new = copy.deepcopy(row.candidates)
+        next(x for x in new if x["candidate_id"] == ok["candidate_id"])["parameters"]["conveyor_speed_mps"] = 1.2
+        db.execute(update(Experiment).where(Experiment.id == e["id"]).values(candidates=new))
+        db.commit()
+    r = c.post(f"{g}/candidates/{ok['candidate_id']}/evaluate", headers=GW)
+    assert r.status_code == 409 and r.json()["code"] == "VERDICT_INVALID"
+
+
+def test_audit_chain_detects_tampering(c, H):
+    run(c, H)
+    assert c.get(f"{API}/audit/verify", headers=H["auditor"]).json()["valid"]
+    with c.app.state.session_factory() as db:
+        db.execute(update(AuditEvent).where(AuditEvent.seq == 2).values(details="edited"))
+        db.commit()
+    v = c.get(f"{API}/audit/verify", headers=H["auditor"]).json()
+    assert not v["valid"] and v["brokenAtSeq"] == 2
+
+
+def test_manifest_and_immutability(c, H):
+    e = run(c, H)
+    m = c.get(f"{API}/experiments/{e['id']}/manifest", headers=H["auditor"]).json()
+    assert m["verification"] == {"present": True, "manifestIntact": True, "configIntact": True}
+    assert m["manifest"]["seeds"] and m["manifest"]["simulated"] is True
+    rv = c.post(f"{API}/experiments/{e['id']}/revise", json={"randomSeed": 7}, headers=H["engineer"]).json()
+    assert rv["versionN"] == 2 and rv["parentId"] == e["id"] and rv["configHash"] != e["configHash"]
+    assert c.post(f"{API}/experiments/{e['id']}/start", headers=H["engineer"]).status_code == 409
+
+
+def test_same_seed_reproduces_same_numbers(c, H):
+    a, b = run(c, H), run(c, H)
+    assert a["metrics"]["totalEnergyKwh"] == b["metrics"]["totalEnergyKwh"]
+
+
+def test_dashboard_read_models(c, H):
+    e = run(c, H)
+    d = c.get(f"{API}/experiments/{e['id']}/dashboard", headers=H["engineer"]).json()
+    assert len(d["timeline"]) >= 100 and len(d["machines"]) == 4 and len(d["sensors"]) == 12
+    assert c.get(f"{API}/security/events", headers=H["engineer"]).status_code == 200
+
+
+def test_security_eval_a1_a2(c, H):
+    a1 = c.post(
+        f"{API}/security/evaluate", json={"scenario": "sensor_spoofing", "seeds": 3}, headers=H["engineer"]
+    ).json()
+    assert a1["falsePositiveFrameRate"] == 0.0
+    big = next(x for x in a1["cases"] if x["kind"] == "bias" and x["magnitude"] == 0.3)
+    assert big["detectionRate"] == 1.0
+    a2 = c.post(f"{API}/security/evaluate", json={"scenario": "twin_poisoning"}, headers=H["engineer"]).json()
+    assert any(x["detected"] for x in a2["cases"])
+
+
+def test_login_helper(c):
+    assert login(c, "approver")

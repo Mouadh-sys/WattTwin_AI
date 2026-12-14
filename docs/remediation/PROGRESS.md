@@ -1,0 +1,36 @@
+# Remediation Progress
+
+## Inputs reviewed
+
+- `docs/audit/AUDIT_REPORT.md` — 25 findings (WT-01..WT-25) and P0-P3 roadmap.
+- `WattTwin_AI_cahier_de_charge.md` — requirements F-01..F-22 and gates G1-G5.
+
+## Current state
+
+Remediation has started. No implementation task has been completed yet. The initial priority is Phase 1 (honesty and CI), followed by governance/lifecycle, industrial integration, trust/reporting, and hygiene. Every feature and evidence statement will remain explicitly qualified as simulated or emulated where appropriate.
+
+**Input discrepancy:** `docs/audit/AUDIT_REPORT.md` currently contains a duplicate of the specification rather than the stated independent audit: it has no `WT-01`..`WT-25` identifiers or P0-P3 roadmap. Work will proceed against the findings and priorities supplied in the task prompt; no missing audit-specific detail will be invented.
+
+## Task log
+
+| Task | WT IDs | Status | Evidence command and result | Files changed |
+|---|---|---|---|---|
+| Initialize remediation tracking and review required source documents | — | DONE | Read both files; specification reviewed. `rg 'WT-0[1-9]|WT-1[0-9]|WT-2[0-5]|P0' docs/audit/AUDIT_REPORT.md` returned no matches; audit path is a duplicate specification. | `docs/remediation/PROGRESS.md` |
+| Correct agent lint and pin Ruff | WT-09 | PENDING | Not run yet. | — |
+| Correct accepted-candidate violation count and test rejected probes separately | WT-06 | PENDING | Not run yet. | — |
+| Record actual plant adapter version in experiment manifest and test | WT-07 | PENDING | Not run yet. | — |
+| Replace hardcoded PLC/integration UI claims with live service status | WT-08 | PENDING | Not run yet. | — |
+| Correct README test counts and document pinned OIP acquisition | WT-20 | PENDING | Not run yet. | — |
+| Add Python dependency locks and manifest source/dependency fingerprints | WT-16, WT-21 | PENDING | Not run yet. | — |
+| Ensure only backend can approve agent recommendations | WT-04 | PENDING | Not run yet. | — |
+| Add observable background experiment lifecycle and cancellation/restart behavior | WT-03 | PENDING | Not run yet. | — |
+| Scope twin poisoning to an experiment and restore it automatically | WT-05 | PENDING | Not run yet. | — |
+| Make extra collection use the same duration and update evidence | WT-12 | PENDING | Not run yet. | — |
+| Establish PLC/Modbus integration, or accurately label and document an emulator | WT-01 | PENDING | Not run yet. | — |
+| Improve trust rules, evaluate detection/false-positive rates, and anchor twin hash | WT-02 | PENDING | Not run yet. | — |
+| Make A3 invoke the agent with malicious instructions and display the result | WT-14 | PENDING | Not run yet. | — |
+| Verify MCP path or accurately document HTTP function-calling transport | WT-13 | PENDING | Not run yet. | — |
+| Add JSON/CSV experiment export and report UI/API | WT-17 | PENDING | Not run yet. | — |
+| Improve integration-test service readiness checks | WT-11 | PENDING | Not run yet. | — |
+| Address remaining security, migrations, frontend tests, constants, and open findings | WT-10, WT-15, WT-18, WT-19, WT-22, WT-23, WT-25 | PENDING | Not run yet. | — |
+| Produce remediation report and run all required final checks | WT-01..WT-25 | PENDING | Not run yet. | — |

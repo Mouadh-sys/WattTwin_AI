@@ -1,0 +1,72 @@
+# wattwin_v_oip - three independent services (backend, agent-service, frontend) + PostgreSQL.
+#   cp .env.example .env && docker compose --profile app up --build
+# Ollama runs on the HOST (ollama serve; ollama pull qwen2.5:7b) and is reached via host.docker.internal.
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-watttwin}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-watttwin_dev_only}
+      POSTGRES_DB: ${POSTGRES_DB:-watttwin}
+    ports: ["127.0.0.1:5433:5432"]
+    volumes: [watttwin-pgdata:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    restart: unless-stopped
+
+  backend:
+    profiles: ["app"]
+    build: ./backend
+    environment:
+      WATTTWIN_ENV: ${WATTTWIN_ENV:-development}
+      WATTTWIN_DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-watttwin}:${POSTGRES_PASSWORD:-watttwin_dev_only}@postgres:5432/${POSTGRES_DB:-watttwin}
+      WATTTWIN_JWT_SECRET: ${WATTTWIN_JWT_SECRET:-dev-only-change-me-dev-only-change-me}
+      WATTTWIN_AGENT_SERVICE_TOKEN: ${WATTTWIN_AGENT_SERVICE_TOKEN:-dev-agent-token}
+      WATTTWIN_VALIDATOR_KEY_B64: ${WATTTWIN_VALIDATOR_KEY_B64:-}
+      WATTTWIN_AGENT_SERVICE_URL: http://agent-service:8100
+      WATTTWIN_AGENT_SERVICE_KEY: ${WATTTWIN_AGENT_SERVICE_KEY:-dev-agent-bff-key}
+      WATTTWIN_CORS_ORIGINS: http://localhost:3000
+    ports: ["127.0.0.1:8000:8000"]
+    depends_on:
+      postgres: {condition: service_healthy}
+    restart: unless-stopped
+
+  agent-service:
+    profiles: ["app"]
+    build: ./agent-service
+    environment:
+      WATTTWIN_AGENT_ENV: ${WATTTWIN_ENV:-development}
+      WATTTWIN_AGENT_DB_PATH: /data/agent.db
+      WATTTWIN_AGENT_PLATFORM_MODE: http
+      WATTTWIN_AGENT_PLATFORM_URL: http://backend:8000
+      WATTTWIN_AGENT_PLATFORM_TOKEN: ${WATTTWIN_AGENT_SERVICE_TOKEN:-dev-agent-token}
+      # sha256 of WATTTWIN_AGENT_SERVICE_KEY (backend BFF). dev value = sha256("dev-agent-bff-key")
+      WATTTWIN_AGENT_API_KEYS_JSON: ${AGENT_API_KEYS_JSON:-[{"id":"backend-bff","type":"service","roles":["service"],"key_sha256":"70e438d67a29f531b606f90d455fe0fd56f8f3e685f7d021ab6d92a2623c2691"}]}
+      WATTTWIN_AGENT_LLM_PROVIDER: ${LLM_PROVIDER:-openai_compat}
+      WATTTWIN_AGENT_LLM_BASE_URL: ${LLM_BASE_URL:-http://host.docker.internal:11434/v1}
+      WATTTWIN_AGENT_LLM_MODEL: ${LLM_MODEL:-qwen2.5:7b}
+      WATTTWIN_AGENT_LLM_API_KEY: ollama
+      WATTTWIN_AGENT_LLM_TIMEOUT_S: "120"
+      WATTTWIN_AGENT_RUN_TIMEOUT_S: "300"
+    volumes: [agent-data:/data]
+    extra_hosts: ["host.docker.internal:host-gateway"]
+    ports: ["127.0.0.1:8100:8100"]
+    depends_on: [backend]
+    restart: unless-stopped
+
+  frontend:
+    profiles: ["app"]
+    build:
+      context: ./frontend
+      args:
+        VITE_API_URL: http://localhost:8000/api/v1
+    ports: ["127.0.0.1:3000:80"]
+    depends_on: [backend]
+    restart: unless-stopped
+
+volumes:
+  watttwin-pgdata:
+  agent-data:
