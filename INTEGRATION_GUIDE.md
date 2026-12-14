@@ -78,9 +78,9 @@ Open http://localhost:3000. Logins (username = password): `engineer`, `approver`
 
 Automated checks:
 ```bash
-(cd backend && pytest -q)          # 18 tests
-(cd agent-service && pytest -q)    # 53 tests
-pytest tests -q                    # 5 tests: real backend + real agent over HTTP
+(cd backend && pytest -q)          # backend unit/API tests
+(cd agent-service && pytest -q)    # agent-service unit/API tests
+pytest tests -q                    # cross-service HTTP integration tests
 python3 scripts/evaluate.py        # real A1/A2/A3 numbers -> evaluation_results.json (needs T1 + T2 running)
 ```
 

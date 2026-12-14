@@ -2,9 +2,9 @@
 
 > **Step-by-step run guide: [INTEGRATION_GUIDE.md](INTEGRATION_GUIDE.md)**
 
-Trusted, simulation-first digital twin that recommends machine setpoints (conveyor speed, idle shutdown) to
-minimise **simulated energy per conforming unit** under throughput / quality / safety constraints, while guaranteeing
-that *a recommendation never relies on data or a component that cannot be verified*.
+Simulation-first digital twin prototype that recommends machine setpoints (conveyor speed, idle shutdown) to
+minimise **simulated energy per conforming unit** under throughput / quality / safety constraints, with trust and
+validation gates before recommendations can be approved.
 
 ```
  frontend (React)  ──JWT──▶  backend (FastAPI)  ◀──service token──  agent-service (LLM, untrusted zone)
@@ -47,9 +47,26 @@ export WATTTWIN_AGENT_LLM_PROVIDER=openai_compat WATTTWIN_AGENT_LLM_BASE_URL=htt
 In the *AI Agent* page choose "Configured LLM (Ollama, local)". A small model may produce invalid output; that is
 safe by design (the OutputValidator rejects it and no recommendation is created).
 
-## Docker
-`cp .env.example .env && docker compose --profile app up --build` (Ollama stays on the host, reached via
-`host.docker.internal`).
+## Run the demo with Docker Compose
+```bash
+cp .env.example .env
+docker compose --profile app up --build
+```
+The demo is bound to localhost: frontend `http://localhost:3000`, backend `http://localhost:8000`, and agent service
+`http://localhost:8100` (PostgreSQL is `localhost:5433`). Log in with `engineer`/`engineer`, `approver`/`approver`,
+`auditor`/`auditor`, or `admin`/`admin`; these credentials and the `.env.example` secrets are for local development
+only. This Compose profile uses the simulated Python plant. It does **not** start OpenPLC or provide a Modbus TCP
+endpoint.
+
+## Optional Open Industry Project checkout
+The OIP runner is fetched at the immutable commit recorded in `industrial/configurations/versions.lock.json`:
+```bash
+./scripts/phase0/bootstrap_simulator.sh
+```
+This requires Git, Node.js >=24, and npm, and installs the pinned checkout's Node dependencies under the ignored
+`vendor/open-industry-project/` directory. To select it for a local backend run, set
+`WATTTWIN_PLANT=oip` and `WATTTWIN_OIP_DIR="$PWD/vendor/open-industry-project"`. This is the OIP embedded PLC runner;
+it is **not** OpenPLC Runtime and does not provide Modbus TCP.
 
 ## Demo path
 1. Login `engineer` → *New Experiment* → start (the backend runs the seeded simulation, the UI replays it).
@@ -59,9 +76,9 @@ safe by design (the OutputValidator rejects it and no recommendation is created)
 
 ## Tests and evaluation
 ```bash
-(cd backend && pytest)          # 18  (domain, trust, validator, RBAC, audit, manifests)
-(cd agent-service && pytest)    # 53  (gateway, output validator, adversarial LLMs, audit chain)
-pytest tests                    # 5   real backend + real agent over HTTP
+(cd backend && pytest)          # backend unit/API tests
+(cd agent-service && pytest)    # agent-service unit/API tests
+pytest tests                    # cross-service HTTP integration tests
 python3 scripts/evaluate.py     # real A1/A2/A3 + deterministic-vs-agent numbers -> evaluation_results.json
 ```
 `docs/evaluation_results_sample.json` is one real run. **Only quote numbers produced by `evaluate.py` in the report.**
