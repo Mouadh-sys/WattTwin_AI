@@ -31,6 +31,7 @@ class RunResult:
     frames: list[Frame] = field(default_factory=list)
     decisions: list[TrustDecision] = field(default_factory=list)
     plant_version: str = ""
+    duration_s: float = 0.0
 
 
 class ExperimentCancelled(Exception):
@@ -48,17 +49,26 @@ def run_once(
     use_oip: bool = True,
     cancel_event: threading.Event | None = None,
     progress_callback: Callable[[float], None] | None = None,
+    duration_s: float | None = None,
 ) -> RunResult:
-    plant = make_plant(config.simulation_duration_sec) if use_oip else FakePlant()
+    run_duration_s = duration_s if duration_s is not None else config.simulation_duration_sec
+    if run_duration_s <= 0:
+        raise ValueError("run duration must be positive")
+    plant = make_plant(run_duration_s) if use_oip else FakePlant()
     plant.prepare(setpoints, config.demand_uph)
     plant.reset(seed)
-    ctx = TrustContext(setpoints, config.demand_uph, config.sample_period_s, twin)
+    if duration_s is None:
+        dt, period = config.time_step_s, config.sample_period_s
+        n_steps = int(run_duration_s // dt)
+    else:
+        n_steps = max(1, math.ceil(run_duration_s / config.time_step_s))
+        dt = run_duration_s / n_steps
+        period = min(config.sample_period_s, max(dt, run_duration_s / 10))
+    ctx = TrustContext(setpoints, config.demand_uph, period, twin)
     injector = SensorAttack(attack) if attack else None
 
     frames: list[Frame] = []
     decisions: list[TrustDecision] = []
-    dt, period = config.time_step_s, config.sample_period_s
-    n_steps = int(config.simulation_duration_sec // dt)
     per_sample = max(1, round(period / dt))
     progress_interval = max(1, n_steps // 100)
     obs_power_kwh = 0.0
@@ -106,7 +116,7 @@ def run_once(
         "watchdogTrips": float(o.watchdog_trips),
         "plcClamped": float(o.plc_clamped),
     }
-    return RunResult(seed, kpis, frames if keep_frames else [], decisions, plant.version)
+    return RunResult(seed, kpis, frames if keep_frames else [], decisions, plant.version, o.duration_s)
 
 
 def aggregate(results: list[RunResult]) -> dict[str, dict[str, float]]:

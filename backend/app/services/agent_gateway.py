@@ -234,12 +234,15 @@ def twin_residuals(db: Session, exp_id: str) -> dict[str, Any]:
 
 def extra_collection(db: Session, exp_id: str, duration_s: int, signal_ids: list[str]) -> dict[str, Any]:
     e = _exp(db, exp_id)
-    pl.extra_collection(db, e, duration_s, "agent-service")
+    result = pl.extra_collection(db, e, duration_s, "agent-service")
     return {
         "experiment_id": e.id,
         "accepted": True,
-        "collected_s": duration_s,
+        "requested_s": result["requestedS"],
+        "collected_s": result["collectedS"],
         "signals": signal_ids,
+        "metrics": result["metrics"],
+        "additional_baseline": result["extraBaseline"],
         "scope": "SIMULATOR_ONLY",
         "label": "SIMULATED",
     }

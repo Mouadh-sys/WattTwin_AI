@@ -231,6 +231,29 @@ def test_experiment_stop_transitions_through_cancelling(c, H, monkeypatch):
     raise AssertionError("background experiment did not reach CANCELLED")
 
 
+def test_extra_collection_runs_requested_duration_and_records_evidence(c, H):
+    completed = run(c, H)
+    with c.app.state.session_factory() as db:
+        experiment = db.get(Experiment, completed["id"])
+        original_baseline = copy.deepcopy(experiment.baseline)
+
+    response = c.post(
+        f"{API}/agent-gateway/experiments/{completed['id']}/extra-collection",
+        headers=GW,
+        json={"duration_s": 37, "signal_ids": ["motor_power_kw"]},
+    )
+    assert response.status_code == 200
+    result = response.json()
+    assert result["requested_s"] == result["collected_s"] == 37
+    assert result["additional_baseline"]["totalEnergyKwh"]["mean"] > 0
+    with c.app.state.session_factory() as db:
+        experiment = db.get(Experiment, completed["id"])
+        assert experiment.baseline == original_baseline
+        assert experiment.run_info["extraRuns"][0]["durationS"] == 37
+        assert experiment.run_info["extraRuns"][0]["kpis"] == result["metrics"]
+        assert experiment.run_info["extraBaseline"] == result["additional_baseline"]
+
+
 def test_restart_marks_active_experiments_interrupted(c, H):
     created = c.post(f"{API}/experiments", json=CFG, headers=H["engineer"]).json()
     with c.app.state.session_factory() as db:

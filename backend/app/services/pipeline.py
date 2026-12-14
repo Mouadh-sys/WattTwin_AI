@@ -22,7 +22,7 @@ from statistics import mean, stdev
 from typing import Any
 
 import numpy as np
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app import __version__
@@ -44,7 +44,7 @@ from app.domain.models import (
 )
 from app.domain.optimizer import propose
 from app.domain.process_model import ModelCoeffs
-from app.domain.runner import ExperimentCancelled, aggregate, run_once, run_repeats
+from app.domain.runner import ExperimentCancelled, RunResult, aggregate, run_once, run_repeats
 from app.domain.trust import TWIN_COEFFS, TWIN_VERSION, Reason, gate_state
 from app.domain.twin import REFERENCE_HASH, coeffs_hash, model_issues
 from app.domain.validator import (
@@ -527,9 +527,15 @@ def extra_collection(db: Session, e: Experiment, duration_s: int, actor: str) ->
     n = info.get("extraWindows", 0) + 1
     twin = twin_coeffs(db)
     attack = cfg.attack or default_attack(cfg.scenario, cfg.simulation_duration_sec)
-    run = run_once(cfg, cfg.machine_parameters, cfg.random_seed + 1000 + n, attack, twin=twin)
-    t_off = cfg.simulation_duration_sec * n
-    _store_frames(db, e, run, float(t_off), len(run.frames) * n)
+    run = run_once(cfg, cfg.machine_parameters, cfg.random_seed + 1000 + n, attack, twin=twin, duration_s=duration_s)
+    last_sample_time = db.scalar(
+        select(TelemetrySample.sim_time_s)
+        .where(TelemetrySample.experiment_id == e.id)
+        .order_by(TelemetrySample.sequence.desc())
+        .limit(1)
+    )
+    last_sequence = db.scalar(select(func.max(TelemetrySample.sequence)).where(TelemetrySample.experiment_id == e.id))
+    _store_frames(db, e, run, float(last_sample_time or 0), int(last_sequence + 1 if last_sequence is not None else 0))
     issues = model_issues(twin, get_twin(db).registered_hash, cfg.machine_parameters, cfg.demand_uph)
     gate = _worst(gate_state(run.decisions), *[i.severity for i in issues])
     tr = dict(e.trust or {})
@@ -540,16 +546,29 @@ def extra_collection(db: Session, e: Experiment, duration_s: int, actor: str) ->
         "extraCollections": n,
     }
     e.trust = tr
-    e.run_info = info | {"extraWindows": n}
+    extra_runs = list(info.get("extraRuns", []))
+    extra_runs.append({"seed": run.seed, "durationS": run.duration_s, "kpis": run.kpis})
+    extra_baseline = aggregate([RunResult(item["seed"], item["kpis"]) for item in extra_runs])
+    e.run_info = info | {
+        "extraWindows": n,
+        "extraRuns": extra_runs,
+        "extraBaseline": extra_baseline,
+    }
     audit(
         db,
         "Experiment Runner",
-        f"Extra collection #{n} ({duration_s}s requested)",
+        f"Extra collection #{n} ({run.duration_s:g}s collected)",
         e.id,
-        details=f"gate -> {gate.value}; requested by {actor}",
+        details=f"requested={duration_s}s gate={gate.value}; requested by {actor}",
     )
     db.commit()
-    return {"collectedS": duration_s, "gate": gate.value}
+    return {
+        "collectedS": run.duration_s,
+        "requestedS": duration_s,
+        "gate": gate.value,
+        "metrics": run.kpis,
+        "extraBaseline": extra_baseline,
+    }
 
 
 # ---------------------------------------------------------------- candidates
