@@ -23,6 +23,7 @@ export const SimulationToolbar: React.FC = () => {
   const currentSec = activeExperiment?.currentSimTimeSec || 0;
   const totalSec = activeExperiment?.config.simulationDurationSec || 3600;
   const progressPct = activeExperiment?.progressPct || 0;
+  const workerActive = ['QUEUED', 'RUNNING', 'CANCELLING'].includes(activeExperiment?.status ?? '');
 
   return (
     <div className="rounded-xl border border-slate-800 bg-[#0d131f] p-3.5 mb-6">
@@ -32,10 +33,11 @@ export const SimulationToolbar: React.FC = () => {
           {!isRunning ? (
             <button
               onClick={startSimulation}
+              disabled={workerActive}
               className="px-3.5 py-1.5 rounded-lg bg-cyan-600 hover:bg-cyan-500 text-white text-xs font-semibold flex items-center gap-1.5 transition-colors shadow-sm cursor-pointer"
             >
               <Play className="w-3.5 h-3.5 fill-current" />
-              <span>Start</span>
+              <span>{workerActive ? activeExperiment?.status : 'Start'}</span>
             </button>
           ) : (
             <button
@@ -49,11 +51,11 @@ export const SimulationToolbar: React.FC = () => {
 
           <button
             onClick={stopSimulation}
-            disabled={!isRunning && progressPct === 0}
+            disabled={!workerActive && !isRunning && progressPct === 0}
             className="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 disabled:opacity-40 text-slate-200 text-xs font-medium flex items-center gap-1.5 transition-colors cursor-pointer"
           >
             <Square className="w-3.5 h-3.5" />
-            <span>Stop</span>
+            <span>{workerActive ? 'Cancel run' : 'Stop replay'}</span>
           </button>
 
           <button

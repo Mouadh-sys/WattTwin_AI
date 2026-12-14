@@ -15,7 +15,8 @@ from app.core.auth import parse_users
 from app.core.config import get_settings
 from app.db.session import init_db, make_session_factory
 from app.domain.validator import VerdictSigner
-from app.services.pipeline import get_twin
+from app.services import pipeline as pl
+from app.services.experiment_worker import ExperimentWorker
 
 log = logging.getLogger("watttwin")
 
@@ -24,8 +25,12 @@ log = logging.getLogger("watttwin")
 async def _lifespan(app: FastAPI) -> AsyncIterator[None]:
     init_db(app.state.session_factory)
     with app.state.session_factory() as db:
-        get_twin(db)
-    yield
+        pl.get_twin(db)
+        pl.interrupt_active_experiments(db)
+    try:
+        yield
+    finally:
+        app.state.experiment_worker.shutdown()
 
 
 def create_app(database_url: str | None = None) -> FastAPI:
@@ -65,6 +70,7 @@ def create_app(database_url: str | None = None) -> FastAPI:
     else:
         log.warning("no WATTTWIN_VALIDATOR_KEY_B64: using an ephemeral validator key")
         app.state.signer = VerdictSigner()
+    app.state.experiment_worker = ExperimentWorker(app.state.session_factory, app.state.signer)
     app.include_router(health.router, prefix="/api/v1")
     app.include_router(v1.router, prefix="/api/v1")
     app.include_router(agent_gateway.router, prefix="/api/v1")

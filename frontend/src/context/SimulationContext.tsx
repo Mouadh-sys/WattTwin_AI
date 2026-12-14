@@ -99,6 +99,15 @@ export const SimulationProvider: React.FC<{ children: ReactNode }> = ({ children
     refreshAll();
   }, [refreshAll]);
 
+  useEffect(() => {
+    const active = experiments.some((experiment) =>
+      ['QUEUED', 'RUNNING', 'CANCELLING'].includes(experiment.status)
+    );
+    if (!active) return;
+    const timer = setInterval(() => void refreshAll(), 500);
+    return () => clearInterval(timer);
+  }, [experiments, refreshAll]);
+
   // Replay loop: plays back the stored (already computed) simulated run.
   useEffect(() => {
     if (!isRunning) return;
@@ -227,11 +236,9 @@ export const SimulationProvider: React.FC<{ children: ReactNode }> = ({ children
     guard(async () => {
       if (!base) return;
       if (base.status === 'CONFIGURED') {
-        const done = await experimentService.start(base.id); // computes the run on the backend
-        setExperiments((xs) => xs.map((x) => (x.id === done.id ? done : x)));
-        await loadDashboard(done);
+        const queued = await experimentService.start(base.id);
+        setExperiments((xs) => xs.map((x) => (x.id === queued.id ? queued : x)));
         setFrameIdx(0);
-        setIsRunning(true);
         return;
       }
       if (frameIdx >= last) setFrameIdx(0);
@@ -239,10 +246,16 @@ export const SimulationProvider: React.FC<{ children: ReactNode }> = ({ children
     });
 
   const pauseSimulation = async () => setIsRunning(false);
-  const stopSimulation = async () => {
-    setIsRunning(false);
-    setFrameIdx(last);
-  };
+  const stopSimulation = () =>
+    guard(async () => {
+      if (base && ['QUEUED', 'RUNNING', 'CANCELLING'].includes(base.status)) {
+        const stopping = await experimentService.cancel(base.id);
+        setExperiments((xs) => xs.map((x) => (x.id === stopping.id ? stopping : x)));
+        return;
+      }
+      setIsRunning(false);
+      setFrameIdx(last);
+    });
   const resetSimulation = async () => {
     setIsRunning(false);
     setFrameIdx(0);

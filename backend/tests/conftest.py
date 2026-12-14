@@ -1,3 +1,5 @@
+import time
+
 import pytest
 from fastapi.testclient import TestClient
 
@@ -15,8 +17,9 @@ CFG = {
 
 
 @pytest.fixture()
-def c():
-    with TestClient(create_app("sqlite+pysqlite:///:memory:")) as client:
+def c(tmp_path):
+    database = tmp_path / "watttwin.db"
+    with TestClient(create_app(f"sqlite+pysqlite:///{database}")) as client:
         yield client
 
 
@@ -36,4 +39,12 @@ GW = {"Authorization": "Bearer dev-agent-token"}
 
 def run(c, H, **over):
     e = c.post("/api/v1/experiments", json=CFG | over, headers=H["engineer"]).json()
-    return c.post(f"/api/v1/experiments/{e['id']}/start", headers=H["engineer"]).json()
+    started = c.post(f"/api/v1/experiments/{e['id']}/start", headers=H["engineer"])
+    assert started.status_code == 200
+    deadline = time.monotonic() + 10
+    while time.monotonic() < deadline:
+        current = c.get(f"/api/v1/experiments/{e['id']}", headers=H["engineer"]).json()
+        if current["status"] in {"COMPLETED", "CANCELLED", "FAILED", "INTERRUPTED"}:
+            return current
+        time.sleep(0.01)
+    raise AssertionError(f"experiment {e['id']} did not finish in time")

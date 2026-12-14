@@ -1,8 +1,12 @@
 import copy
+import threading
+import time
 
 from sqlalchemy import update
 
 from app.db.models import AuditEvent, Experiment
+from app.domain.runner import ExperimentCancelled
+from app.services import pipeline as pl
 from tests.conftest import CFG, GW, login, run
 
 API = "/api/v1"
@@ -170,6 +174,70 @@ def test_system_services_report_unconfigured_modbus(c, H):
     assert services["openplc"]["status"] == "NOT CONFIGURED"
     assert services["modbus"]["status"] == "NOT CONFIGURED"
     assert "is configured" in services["modbus"]["details"]
+
+
+def test_experiment_start_returns_queued_and_worker_completes(c, H):
+    created = c.post(f"{API}/experiments", json=CFG, headers=H["engineer"]).json()
+    response = c.post(f"{API}/experiments/{created['id']}/start", headers=H["engineer"])
+    assert response.status_code == 200
+    assert response.json()["status"] == "QUEUED"
+    assert response.json()["progressPct"] == 0
+
+    deadline = time.monotonic() + 10
+    while time.monotonic() < deadline:
+        current = c.get(f"{API}/experiments/{created['id']}", headers=H["engineer"]).json()
+        assert "status" in current, current
+        if current["status"] == "COMPLETED":
+            assert current["progressPct"] == 100
+            return
+        time.sleep(0.05)
+    raise AssertionError(f"background experiment ended in {current['status']}: {current.get('runInfo')}")
+
+
+def test_experiment_stop_transitions_through_cancelling(c, H, monkeypatch):
+    started, release = threading.Event(), threading.Event()
+
+    def blocked_run(*args, cancel_event=None, **kwargs):
+        progress_callback = kwargs.get("progress_callback")
+        if progress_callback:
+            progress_callback(0.6)
+        started.set()
+        if not release.wait(5):
+            raise AssertionError("cancellation test timed out waiting for release")
+        if cancel_event is None or not cancel_event.is_set():
+            raise AssertionError("worker did not receive cancellation")
+        raise ExperimentCancelled
+
+    monkeypatch.setattr(pl, "run_repeats", blocked_run)
+    created = c.post(f"{API}/experiments", json=CFG, headers=H["engineer"]).json()
+    queued = c.post(f"{API}/experiments/{created['id']}/start", headers=H["engineer"]).json()
+    assert queued["status"] == "QUEUED"
+    assert started.wait(5)
+    running = c.get(f"{API}/experiments/{created['id']}", headers=H["engineer"]).json()
+    assert running["status"] == "RUNNING"
+    assert running["progressPct"] == 60 and running["currentSimTimeSec"] == 2160
+
+    stopping = c.post(f"{API}/experiments/{created['id']}/stop", headers=H["engineer"])
+    assert stopping.status_code == 200 and stopping.json()["status"] == "CANCELLING"
+    release.set()
+
+    deadline = time.monotonic() + 5
+    while time.monotonic() < deadline:
+        current = c.get(f"{API}/experiments/{created['id']}", headers=H["engineer"]).json()
+        if current["status"] == "CANCELLED":
+            return
+        time.sleep(0.05)
+    raise AssertionError("background experiment did not reach CANCELLED")
+
+
+def test_restart_marks_active_experiments_interrupted(c, H):
+    created = c.post(f"{API}/experiments", json=CFG, headers=H["engineer"]).json()
+    with c.app.state.session_factory() as db:
+        row = db.get(Experiment, created["id"])
+        row.status = "RUNNING"
+        db.commit()
+        pl.interrupt_active_experiments(db)
+        assert row.status == "INTERRUPTED"
 
 
 def test_same_seed_reproduces_same_numbers(c, H):

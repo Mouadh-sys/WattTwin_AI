@@ -10,7 +10,7 @@ class ExperimentService {
   public getCandidates = async (experimentId?: string): Promise<OptimizationCandidate[]> =>
     experimentId ? api.get(`/experiments/${experimentId}/candidates`) : [];
   public createExperiment = (config: NewExperiment) => api.post<Experiment>('/experiments', config);
-  /** Runs the whole simulated experiment on the backend (synchronously). */
+  /** Queues the simulated experiment on the backend worker. */
   public start = (id: string) => api.post<Experiment>(`/experiments/${id}/start`);
   public cancel = (id: string) => api.post<Experiment>(`/experiments/${id}/cancel`);
   public optimize = (id: string) => api.post<Experiment>(`/experiments/${id}/optimize`);

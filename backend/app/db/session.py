@@ -13,7 +13,7 @@ from app.db.models import Base
 
 def make_engine(url: str) -> Engine:
     if url.startswith("sqlite"):
-        kwargs: dict[str, object] = {"connect_args": {"check_same_thread": False}}
+        kwargs: dict[str, object] = {"connect_args": {"check_same_thread": False, "timeout": 30}}
         if ":memory:" in url or url.endswith("://"):
             kwargs["poolclass"] = StaticPool
         return create_engine(url, **kwargs)

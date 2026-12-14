@@ -30,14 +30,14 @@ def view(e: Experiment) -> dict[str, Any]:
     best = best_candidate(e)
     full = best["evaluation"]["full"] if best else b
     done = e.status == "COMPLETED"
+    run_info = e.run_info or {}
 
     def m(k: str, src: dict[str, Any] = b) -> float:
         return src[k]["mean"] if src and k in src else 0.0
 
     accepted = [c for c in e.candidates or [] if c["validation"]["status"] == "ACCEPTED"]
     n_viol = sum(
-        len(c["validation"]["violations"]) + len((c.get("evaluation") or {}).get("violations", []))
-        for c in accepted
+        len(c["validation"]["violations"]) + len((c.get("evaluation") or {}).get("violations", [])) for c in accepted
     )
     rejected_probe_violations = sum(
         len(c["validation"]["violations"]) + len((c.get("evaluation") or {}).get("violations", []))
@@ -49,8 +49,8 @@ def view(e: Experiment) -> dict[str, Any]:
         "status": e.status,
         "startedAt": _iso(e.started_at),
         "completedAt": _iso(e.completed_at),
-        "progressPct": 100 if done else 0,
-        "currentSimTimeSec": e.config["simulationDurationSec"] if done else 0,
+        "progressPct": 100 if done else run_info.get("progressPct", 0),
+        "currentSimTimeSec": e.config["simulationDurationSec"] if done else run_info.get("currentSimTimeSec", 0),
         "parentId": e.parent_id,
         "versionN": e.version_n,
         "configHash": e.config_hash,

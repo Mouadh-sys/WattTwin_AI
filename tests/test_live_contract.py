@@ -1,4 +1,5 @@
 import json
+import time
 import urllib.error
 import urllib.request
 
@@ -28,6 +29,14 @@ def new_experiment(backend, **over):
     cfg = {"name": "live", "scenario": "normal", "randomSeed": 42, "repeats": 3} | over
     _, e = call(backend + "/api/v1/experiments", "POST", cfg, tok)
     _, e = call(f"{backend}/api/v1/experiments/{e['id']}/start", "POST", None, tok)
+    deadline = time.monotonic() + 10
+    while time.monotonic() < deadline:
+        _, current = call(f"{backend}/api/v1/experiments/{e['id']}", token=tok)
+        if current["status"] == "COMPLETED":
+            break
+        time.sleep(0.02)
+    else:
+        raise AssertionError(f"experiment {e['id']} did not complete")
     return e["id"], tok
 
 

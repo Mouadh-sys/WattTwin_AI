@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import math
 import os
+import threading
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from statistics import mean, pstdev
 
@@ -31,6 +33,10 @@ class RunResult:
     plant_version: str = ""
 
 
+class ExperimentCancelled(Exception):
+    """Raised when an experiment cancellation request reaches the simulation loop."""
+
+
 def run_once(
     config: ExperimentConfig,
     setpoints: MachineParameters,
@@ -40,6 +46,8 @@ def run_once(
     twin: ModelCoeffs = TWIN_COEFFS,
     stall_after_s: float | None = None,
     use_oip: bool = True,
+    cancel_event: threading.Event | None = None,
+    progress_callback: Callable[[float], None] | None = None,
 ) -> RunResult:
     plant = make_plant(config.simulation_duration_sec) if use_oip else FakePlant()
     plant.prepare(setpoints, config.demand_uph)
@@ -52,9 +60,12 @@ def run_once(
     dt, period = config.time_step_s, config.sample_period_s
     n_steps = int(config.simulation_duration_sec // dt)
     per_sample = max(1, round(period / dt))
+    progress_interval = max(1, n_steps // 100)
     obs_power_kwh = 0.0
 
     for i in range(1, n_steps + 1):
+        if cancel_event and cancel_event.is_set():
+            raise ExperimentCancelled
         plant.step(dt)
         if not (stall_after_s is not None and i * dt > stall_after_s):
             plant.heartbeat()
@@ -70,6 +81,11 @@ def run_once(
         obs_power_kwh += (
             sum(r.value for m in MACHINES if (r := frame.readings[f"{m}.power_kw"]).value is not None) * period / 3600.0
         )
+        if progress_callback and i % progress_interval == 0:
+            progress_callback(i / n_steps)
+
+    if cancel_event and cancel_event.is_set():
+        raise ExperimentCancelled
 
     o = plant.stop()
     hours = o.duration_s / 3600.0
@@ -109,13 +125,29 @@ def run_repeats(
     attack: AttackSpec | None = None,
     keep_first_frames: bool = False,
     twin: ModelCoeffs = TWIN_COEFFS,
+    cancel_event: threading.Event | None = None,
+    progress_callback: Callable[[float], None] | None = None,
 ) -> list[RunResult]:
     """Repeated seeded runs; with the OIP plant they run in parallel (one headless process each)."""
     from concurrent.futures import ThreadPoolExecutor
 
     def one(i_seed: tuple[int, int]) -> RunResult:
         i, seed = i_seed
-        return run_once(config, setpoints, seed, attack, keep_frames=(keep_first_frames and i == 0), twin=twin)
+
+        def report_run_progress(run_progress: float) -> None:
+            if progress_callback:
+                progress_callback((i + run_progress) / len(seeds))
+
+        return run_once(
+            config,
+            setpoints,
+            seed,
+            attack,
+            keep_frames=(keep_first_frames and i == 0),
+            twin=twin,
+            cancel_event=cancel_event,
+            progress_callback=report_run_progress,
+        )
 
     if os.environ.get("WATTTWIN_PLANT", "fake").lower() != "oip" or len(seeds) == 1:
         return [one(x) for x in enumerate(seeds)]

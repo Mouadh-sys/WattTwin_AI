@@ -114,8 +114,8 @@ export interface ExperimentConfiguration {
 }
 
 export type ExperimentStatus =
-  | 'DRAFT' | 'CONFIGURED' | 'QUEUED' | 'RUNNING' | 'PAUSED' | 'COMPLETED'
-  | 'ABORTED' | 'FAILED' | 'TIMED_OUT' | 'CANCELLED';
+  | 'DRAFT' | 'CONFIGURED' | 'QUEUED' | 'RUNNING' | 'CANCELLING' | 'PAUSED' | 'COMPLETED'
+  | 'ABORTED' | 'FAILED' | 'TIMED_OUT' | 'CANCELLED' | 'INTERRUPTED';
 
 export interface TrustSummaryDto {
   gate: TrustState;

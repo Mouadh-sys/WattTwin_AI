@@ -14,6 +14,8 @@ import re
 import secrets
 import subprocess
 import sys
+import threading
+from collections.abc import Callable
 from datetime import UTC, datetime
 from pathlib import Path
 from statistics import mean, stdev
@@ -42,7 +44,7 @@ from app.domain.models import (
 )
 from app.domain.optimizer import propose
 from app.domain.process_model import ModelCoeffs
-from app.domain.runner import aggregate, run_once, run_repeats
+from app.domain.runner import ExperimentCancelled, aggregate, run_once, run_repeats
 from app.domain.trust import TWIN_COEFFS, TWIN_VERSION, Reason, gate_state
 from app.domain.twin import REFERENCE_HASH, coeffs_hash, model_issues
 from app.domain.validator import (
@@ -57,8 +59,9 @@ OPTIMIZER_VERSION = "optimizer-0.2.0"
 TRANSITIONS = {
     "DRAFT": {"CONFIGURED"},
     "CONFIGURED": {"QUEUED", "CANCELLED"},
-    "QUEUED": {"RUNNING", "CANCELLED"},
-    "RUNNING": {"COMPLETED", "ABORTED", "FAILED", "TIMED_OUT"},
+    "QUEUED": {"RUNNING", "CANCELLING", "CANCELLED", "INTERRUPTED"},
+    "RUNNING": {"COMPLETED", "ABORTED", "FAILED", "TIMED_OUT", "CANCELLING", "INTERRUPTED"},
+    "CANCELLING": {"CANCELLED", "INTERRUPTED"},
 }
 ORDER = [TrustState.TRUSTED, TrustState.SUSPECT, TrustState.UNTRUSTED]
 GATE_ACTION = {"TRUSTED": "PROCEED", "SUSPECT": "REQUEST_MORE_DATA", "UNTRUSTED": "BLOCK_OPTIMIZATION"}
@@ -228,6 +231,34 @@ def cancel(db: Session, e: Experiment, actor: str) -> Experiment:
     return e
 
 
+def queue_experiment(db: Session, e: Experiment, actor: str) -> Experiment:
+    transition(e, "QUEUED")
+    e.run_info = {"progressPct": 0, "currentSimTimeSec": 0}
+    audit(db, actor, "Experiment queued", e.id)
+    db.commit()
+    return e
+
+
+def request_cancel(db: Session, e: Experiment, actor: str) -> Experiment:
+    db.refresh(e)
+    if e.status == "CANCELLING":
+        return e
+    transition(e, "CANCELLING")
+    audit(db, actor, "Experiment cancellation requested", e.id)
+    db.commit()
+    return e
+
+
+def interrupt_active_experiments(db: Session) -> None:
+    active = db.scalars(select(Experiment).where(Experiment.status.in_(("QUEUED", "RUNNING", "CANCELLING")))).all()
+    for e in active:
+        e.status = "INTERRUPTED"
+        e.completed_at = utcnow()
+        audit(db, "Experiment Runner", "Experiment interrupted by service restart", e.id, "WARNING", "ALERT")
+    if active:
+        db.commit()
+
+
 def _distribution(decisions: list[Any]) -> dict[str, int]:
     d = {s.value: 0 for s in ORDER}
     for x in decisions:
@@ -310,9 +341,21 @@ def verify_manifest(e: Experiment) -> dict[str, Any]:
     }
 
 
-def start_experiment(db: Session, e: Experiment, actor: str, signer: VerdictSigner) -> Experiment:
+def start_experiment(
+    db: Session,
+    e: Experiment,
+    actor: str,
+    signer: VerdictSigner,
+    cancel_event: threading.Event | None = None,
+    progress_callback: Callable[[float], None] | None = None,
+) -> Experiment:
     cfg = cfg_of(e)
-    transition(e, "QUEUED")
+    if e.status == "CANCELLING" or (cancel_event and cancel_event.is_set()):
+        transition(e, "CANCELLED")
+        e.completed_at = utcnow()
+        audit(db, "Experiment Runner", "Queued experiment cancelled before execution", e.id, "WARNING")
+        db.commit()
+        return e
     transition(e, "RUNNING")
     e.started_at = utcnow()
     audit(db, "Experiment Runner", f"Run started {e.id}", e.id, details=f"requested by {actor}")
@@ -324,7 +367,14 @@ def start_experiment(db: Session, e: Experiment, actor: str, signer: VerdictSign
         attack = cfg.attack or default_attack(cfg.scenario, cfg.simulation_duration_sec)
         sp = cfg.machine_parameters
         runs = run_repeats(
-            cfg, sp, [cfg.random_seed + i for i in range(cfg.repeats)], attack, keep_first_frames=True, twin=twin
+            cfg,
+            sp,
+            [cfg.random_seed + i for i in range(cfg.repeats)],
+            attack,
+            keep_first_frames=True,
+            twin=twin,
+            cancel_event=cancel_event,
+            progress_callback=progress_callback,
         )
         first = runs[0]
         issues = model_issues(twin, get_twin(db).registered_hash, sp, cfg.demand_uph)
@@ -361,6 +411,13 @@ def start_experiment(db: Session, e: Experiment, actor: str, signer: VerdictSign
             severity="INFO" if gate == TrustState.TRUSTED else "ALERT",
             details=str(e.trust["distribution"]),
         )
+    except ExperimentCancelled:
+        db.rollback()
+        e = get_exp(db, e.id)
+        if e.status in {"RUNNING", "CANCELLING"}:
+            e.status = "CANCELLED"
+            e.completed_at = utcnow()
+            audit(db, "Experiment Runner", "Experiment cancelled", e.id, "WARNING")
     except Exception as exc:
         db.rollback()
         e = get_exp(db, e.id)

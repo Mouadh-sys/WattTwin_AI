@@ -101,13 +101,24 @@ def revise(exp_id: str, changes: dict[str, Any], db: Session = Depends(get_db), 
 
 @router.post("/experiments/{exp_id}/start")
 def start(exp_id: str, request: Request, db: Session = Depends(get_db), p: Principal = ENG) -> Any:
-    r = _wrap(pl.start_experiment, db, _get(db, exp_id), p.name, request.app.state.signer)
-    return r if isinstance(r, JSONResponse) else dash.view(r)
+    e = _get(db, exp_id)
+    queued = _wrap(pl.queue_experiment, db, e, p.name)
+    if isinstance(queued, JSONResponse):
+        return queued
+    request.app.state.experiment_worker.submit(e.id, p.name)
+    return dash.view(queued)
 
 
 @router.post("/experiments/{exp_id}/cancel")
-def cancel(exp_id: str, db: Session = Depends(get_db), p: Principal = ENG) -> Any:
-    r = _wrap(pl.cancel, db, _get(db, exp_id), p.name)
+@router.post("/experiments/{exp_id}/stop")
+def cancel(exp_id: str, request: Request, db: Session = Depends(get_db), p: Principal = ENG) -> Any:
+    e = _get(db, exp_id)
+    if e.status == "CONFIGURED":
+        r = _wrap(pl.cancel, db, e, p.name)
+    else:
+        if not request.app.state.experiment_worker.request_cancel(e.id):
+            return JSONResponse({"code": "WORKER_NOT_ACTIVE", "detail": "no active worker for experiment"}, 409)
+        r = _wrap(pl.request_cancel, db, e, p.name)
     return r if isinstance(r, JSONResponse) else dash.view(r)
 
 
