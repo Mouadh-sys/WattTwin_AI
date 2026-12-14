@@ -26,6 +26,8 @@ def test_deterministic_happy_path_and_four_eyes(c, H):
     assert e["id"].startswith("exp_")
     o = c.post(f"{API}/experiments/{e['id']}/optimize", headers=H["engineer"]).json()
     assert o["metrics"]["energyImprovementPct"] > 10
+    assert o["metrics"]["constraintViolationsCount"] == 0
+    assert o["metrics"]["rejectedProbeViolations"] > 0
     rec = c.get(f"{API}/recommendations", headers=H["approver"]).json()[0]
     assert rec["createdBy"] == "engineer" and rec["source"] == "deterministic"
     # engineer cannot approve (role); admin who is not the creator can; creator cannot self-approve

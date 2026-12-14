@@ -150,6 +150,7 @@ export interface Experiment {
     defectiveUnits: number;
     idleEnergySharePct: number;
     constraintViolationsCount: number;
+    rejectedProbeViolations: number;
     dataTrustOverall: TrustState;
   };
 }

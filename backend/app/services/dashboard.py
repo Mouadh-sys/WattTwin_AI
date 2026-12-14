@@ -34,9 +34,15 @@ def view(e: Experiment) -> dict[str, Any]:
     def m(k: str, src: dict[str, Any] = b) -> float:
         return src[k]["mean"] if src and k in src else 0.0
 
+    accepted = [c for c in e.candidates or [] if c["validation"]["status"] == "ACCEPTED"]
     n_viol = sum(
         len(c["validation"]["violations"]) + len((c.get("evaluation") or {}).get("violations", []))
+        for c in accepted
+    )
+    rejected_probe_violations = sum(
+        len(c["validation"]["violations"]) + len((c.get("evaluation") or {}).get("violations", []))
         for c in e.candidates or []
+        if c["validation"]["status"] != "ACCEPTED"
     )
     return {
         "id": e.id,
@@ -63,6 +69,7 @@ def view(e: Experiment) -> dict[str, Any]:
             "defectiveUnits": m("defectiveUnits", full),
             "idleEnergySharePct": m("idleEnergySharePct", full),
             "constraintViolationsCount": n_viol,
+            "rejectedProbeViolations": rejected_probe_violations,
             "dataTrustOverall": (e.trust or {}).get("gate", "UNTRUSTED"),
         },
     }
