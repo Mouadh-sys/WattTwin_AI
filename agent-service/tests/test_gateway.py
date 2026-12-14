@@ -81,7 +81,8 @@ class TestGateway(unittest.TestCase):
         self.assertEqual(reasons[:6], [None] * 6)
         self.assertEqual(set(reasons[6:]), {"TOOL_CALL_LIMIT"})
         s2 = session("exp_normal", max_tool_calls=2)
-        self.call(s2, "get_trust_report"); self.call(s2, "get_experiment_status")
+        self.call(s2, "get_trust_report")
+        self.call(s2, "get_experiment_status")
         self.assertEqual(self.call(s2, "get_twin_residuals")["reason_code"], "BUDGET_EXCEEDED")
 
     def test_deadline(self):
@@ -102,7 +103,8 @@ class TestGateway(unittest.TestCase):
 
     def test_every_call_audited_and_chain_valid(self):
         s = session("exp_normal")
-        self.call(s, "get_trust_report"); self.call(s, "nope")
+        self.call(s, "get_trust_report")
+        self.call(s, "nope")
         evs = self.svc.db.list_audit("run_t")
         self.assertEqual([e["outcome"] for e in evs if e["event_type"] == "TOOL_CALL"], ["OK", "DENIED"])
         self.assertTrue(self.svc.db.verify_audit_chain()["valid"])

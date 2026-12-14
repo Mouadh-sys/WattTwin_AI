@@ -18,7 +18,8 @@ class TestApi(unittest.TestCase):
         self.t = {}
         entries = []
         for pid, ptype, role in [("e", "human", "engineer"), ("a", "human", "approver"), ("s", "service", "service")]:
-            tok, h = generate_key(); self.t[pid] = tok
+            tok, h = generate_key()
+            self.t[pid] = tok
             entries.append({"id": pid, "type": ptype, "roles": [role], "key_sha256": h})
         self.c = TestClient(create_app(helpers.Settings(env="test", db_path=":memory:"), authenticator=ApiKeyAuthenticator(entries)))
 

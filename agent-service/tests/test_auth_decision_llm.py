@@ -18,7 +18,8 @@ from agent_service.llm.base import MALFORMED, Message, ToolCall, ToolDef
 
 class TestAuth(unittest.TestCase):
     def test_api_keys(self):
-        t1, h1 = generate_key(); t2, h2 = generate_key()
+        t1, h1 = generate_key()
+        t2, h2 = generate_key()
         a = ApiKeyAuthenticator([{"id": "e", "type": "human", "roles": ["engineer"], "key_sha256": h1},
                                  {"id": "b", "type": "service", "roles": ["service"], "key_sha256": h2}])
         self.assertEqual(a.authenticate(t1).id, "e")
@@ -127,7 +128,8 @@ class TestLLMAdapters(unittest.TestCase):
     def test_clients_use_injected_transport(self):
         calls = []
         def fake(url, headers, body, timeout):
-            calls.append((url, headers)); return {"content": [{"type": "text", "text": "hi"}], "usage": {}}
+            calls.append((url, headers))
+            return {"content": [{"type": "text", "text": "hi"}], "usage": {}}
         out = A.AnthropicLLM("model-x", "key", post=fake).complete("s", [Message("user", "u")], [])
         self.assertEqual(out.text, "hi")
         self.assertTrue(calls[0][0].endswith("/v1/messages"))
