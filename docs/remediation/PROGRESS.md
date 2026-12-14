@@ -11,11 +11,14 @@ Remediation has started. No implementation task has been completed yet. The init
 
 **Input discrepancy:** `docs/audit/AUDIT_REPORT.md` currently contains a duplicate of the specification rather than the stated independent audit: it has no `WT-01`..`WT-25` identifiers or P0-P3 roadmap. Work will proceed against the findings and priorities supplied in the task prompt; no missing audit-specific detail will be invented.
 
+**Repository baseline:** The project directory had no Git history and shared its parent directory with unrelated projects. A project-local Git repository was initialized here and the project snapshot committed as `5b214a8`; no sibling project was staged. The baseline `git diff --cached --check` reported pre-existing trailing whitespace in `docs/audit/AUDIT_REPORT.md` (the copied specification); this is not part of the application changes.
+
 ## Task log
 
 | Task | WT IDs | Status | Evidence command and result | Files changed |
 |---|---|---|---|---|
 | Initialize remediation tracking and review required source documents | — | DONE | Read both files; specification reviewed. `rg 'WT-0[1-9]|WT-1[0-9]|WT-2[0-5]|P0' docs/audit/AUDIT_REPORT.md` returned no matches; audit path is a duplicate specification. | `docs/remediation/PROGRESS.md` |
+| Create project-local Git baseline | — | DONE | `git init -b main`; committed project snapshot as `5b214a8`. `git diff --cached --check` reported only existing trailing whitespace in the copied audit/specification file. | Project-local `.git`; baseline commit |
 | Correct agent lint and pin Ruff | WT-09 | PENDING | Not run yet. | — |
 | Correct accepted-candidate violation count and test rejected probes separately | WT-06 | PENDING | Not run yet. | — |
 | Record actual plant adapter version in experiment manifest and test | WT-07 | PENDING | Not run yet. | — |
