@@ -97,6 +97,25 @@ Create an API key in the [Groq Console](https://console.groq.com/keys). Keep it 
 do not commit it, put it in screenshots, or send real industrial telemetry to a hosted
 provider. Free-tier limits and model availability are controlled by Groq and may change.
 
+## Configure Google Gemini
+
+The same OpenAI-compatible adapter can use the Gemini API. With Docker Compose, keep the
+Google AI Studio key in the repository-root `.env` file as `LLM_API_KEY` (never commit or
+share the key). Set:
+
+```dotenv
+LLM_PROVIDER=openai_compat
+LLM_BASE_URL=https://generativelanguage.googleapis.com/v1beta/openai/
+LLM_MODEL=gemini-2.5-flash
+LLM_API_KEY=your-google-ai-studio-key
+```
+
+Choose a model currently available to your Google AI Studio project. Compose maps
+`LLM_API_KEY` to `WATTTWIN_AGENT_LLM_API_KEY` in this service only. For a direct local
+service run, set `WATTTWIN_AGENT_LLM_API_KEY` and the corresponding
+`WATTTWIN_AGENT_LLM_BASE_URL` / `WATTTWIN_AGENT_LLM_MODEL` variables instead. The live
+provider has not been verified without a configured key.
+
 For a local Ollama alternative, use the same `openai_compat` provider with:
 
 ```powershell

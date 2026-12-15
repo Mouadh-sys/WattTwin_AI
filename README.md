@@ -47,6 +47,20 @@ export WATTTWIN_AGENT_LLM_PROVIDER=openai_compat WATTTWIN_AGENT_LLM_BASE_URL=htt
 In the *AI Agent* page choose "Configured LLM (Ollama, local)". A small model may produce invalid output; that is
 safe by design (the OutputValidator rejects it and no recommendation is created).
 
+### Gemini API (optional hosted LLM)
+For Compose, put your Google AI Studio key in the **root `.env`** file (copied from `.env.example`) as
+`LLM_API_KEY=...`; do not paste it into chat, commit it, or put it in frontend/build settings. Configure the
+OpenAI-compatible Gemini endpoint and a model available to your Google AI Studio project:
+```dotenv
+LLM_PROVIDER=openai_compat
+LLM_BASE_URL=https://generativelanguage.googleapis.com/v1beta/openai/
+LLM_MODEL=gemini-2.5-flash
+LLM_API_KEY=your-google-ai-studio-key
+```
+Then restart the `agent-service` container (`docker compose --profile app up -d --force-recreate agent-service`).
+Compose passes the key only to the backend-isolated agent service; a live Gemini request has not been tested until
+you configure a valid key. For a direct local agent-service run, use `WATTTWIN_AGENT_LLM_API_KEY` instead.
+
 ## Run the demo with Docker Compose
 ```bash
 cp .env.example .env
