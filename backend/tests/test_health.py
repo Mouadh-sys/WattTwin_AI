@@ -1,6 +1,23 @@
-from fastapi.testclient import TestClient
+from pathlib import Path
 
-from app.main import app
+from fastapi.testclient import TestClient
+from sqlalchemy import inspect
+
+from app.db.models import Base
+from app.db.session import make_engine
+from app.main import app, create_app
+
+
+def test_lifespan_applies_migrations_and_adopts_matching_legacy_schema(tmp_path: Path) -> None:
+    database_url = f"sqlite+pysqlite:///{tmp_path / 'migrations.db'}"
+    engine = make_engine(database_url)
+    Base.metadata.create_all(engine)
+
+    with TestClient(create_app(database_url)):
+        tables = set(inspect(engine).get_table_names())
+
+    assert "alembic_version" in tables
+    assert set(Base.metadata.tables) <= tables
 
 
 def test_health_reports_service_identity() -> None:

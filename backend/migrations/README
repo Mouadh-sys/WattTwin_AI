@@ -1,0 +1,15 @@
+The backend applies `alembic upgrade head` during application startup.
+
+Create future revisions from the backend directory with:
+
+```bash
+.venv/bin/alembic revision --autogenerate -m "describe schema change"
+```
+
+Alembic uses `WATTTWIN_DATABASE_URL` when set, or `sqlite:///./watttwin.db`
+for local migration authoring.
+
+Review generated migrations before committing them. Existing databases created by
+the pre-Alembic version are adopted only when their schema matches the current
+SQLAlchemy metadata; mismatched or incomplete schemas fail startup for manual
+review instead of being silently stamped.
