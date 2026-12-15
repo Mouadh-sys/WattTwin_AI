@@ -21,6 +21,7 @@ from app.core.config import get_settings
 from app.db.models import AuditEvent, Experiment, SecurityEvent, TelemetrySample, TrustAssessment
 from app.db.session import get_db
 from app.domain.models import ExperimentConfig
+from app.domain.validator_policy import public_policy
 from app.services import dashboard as dash
 from app.services import pipeline as pl
 from app.services import security_eval as sec
@@ -561,3 +562,8 @@ def services(request: Request, _: Principal = ANY) -> list[dict[str, Any]]:
         },
         agent,
     ]
+
+
+@router.get("/system/validator-policy")
+def validator_policy(_: Principal = ANY) -> dict[str, object]:
+    return public_policy()

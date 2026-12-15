@@ -95,6 +95,9 @@ python3 scripts/evaluate.py     # real A1/A2/A3 + deterministic-vs-agent numbers
   steps exchange Modbus TCP with the PyModbus emulator; its Python PLC port is not a compiled IEC runtime. **OpenPLC is
   not integrated**, and energy, temperature and defects remain modelled. Everything is labelled SIMULATED.
 * The model is low-order; gains are simulated estimates. Numbers differ between the Python plant and OIP; quote only what `evaluate.py` prints for the plant you used.
+* Validator bounds, defaults, and conservative throughput/defect/temperature assumptions have one backend source
+  (`backend/app/domain/validator_policy.py`), exposed at `GET /api/v1/system/validator-policy` and used by the UI.
+  Experiment-specific constraints remain configurable; the conservative margins are not.
 * Trust engine limits (measured): +30 % bias, −40 % drop, freeze, out-of-range, dropout and stale are detected in
   100 % of five seeds; the windowed drift rule detected +5 % and +10 % power bias in all five seeds (mean delays
   402 s and 186 s; 0 % false-positive frame rate). A code-pinned twin hash detects tested hash-updated poisoning

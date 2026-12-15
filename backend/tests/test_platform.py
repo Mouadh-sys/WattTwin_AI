@@ -5,7 +5,9 @@ import time
 from sqlalchemy import update
 
 from app.db.models import AuditEvent, Experiment
+from app.domain.models import Constraints, MachineParameters
 from app.domain.runner import ExperimentCancelled
+from app.domain.validator import validate_candidate
 from app.services import pipeline as pl
 from tests.conftest import CFG, GW, login, run
 
@@ -205,6 +207,35 @@ def test_system_services_report_unconfigured_modbus(c, H):
     assert services["openplc"]["status"] == "NOT CONFIGURED"
     assert services["modbus"]["status"] == "NOT CONFIGURED"
     assert services["plc-emulator"]["status"] in {"ONLINE", "NOT CONFIGURED"}
+
+
+def test_validator_policy_is_canonical_and_exposes_conservative_margins(c, H):
+    policy = c.get(f"{API}/system/validator-policy", headers=H["engineer"]).json()
+    assert policy["setpoints"]["conveyorSpeedMps"] == {"min": 0.4, "max": 1.2, "default": 1.0}
+    assert policy["setpoints"]["idleShutdownS"] == {"min": 0, "max": 120, "default": 120}
+    assert policy["defaultConstraints"] == {
+        "minThroughputUph": 200.0,
+        "maxDefectRatePct": 4.0,
+        "maxTemperatureC": 85.0,
+    }
+    assert policy["conservativeMargins"]["throughputCapacityDeratePct"] == 5.0
+    assert policy["conservativeMargins"]["referenceCapacityUphPerMps"] == 600.0
+    assert policy["conservativeMargins"]["throughputCapacityUphPerMps"] == 570.0
+    assert policy["conservativeMargins"]["defectRateMultiplier"] == 1.2
+    assert policy["conservativeMargins"]["defectAdditiveGuardPercentagePoints"] == 1.0
+    assert policy["conservativeMargins"]["defectBasePct"] == 1.6
+    assert policy["conservativeMargins"]["defectSpeedSlopePctPerMps"] == 6.0
+    assert policy["conservativeMargins"]["processingDynamicPowerKw"] == 8.6
+    assert policy["conservativeMargins"]["temperatureRiseGuardPct"] == 10.0
+
+
+def test_validator_applies_the_canonical_conservative_throughput_envelope():
+    violations = validate_candidate(
+        MachineParameters(),
+        Constraints(min_throughput_uph=253.0),
+        demand_uph=300.0,
+    )
+    assert any(violation.code == "MIN_THROUGHPUT" for violation in violations)
 
 
 def test_experiment_start_returns_queued_and_worker_completes(c, H):

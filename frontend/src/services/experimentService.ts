@@ -17,6 +17,36 @@ export interface ExperimentReport {
   limitations: string[];
 }
 
+export interface ValidatorPolicy {
+  setpoints: {
+    conveyorSpeedMps: { min: number; max: number; default: number };
+    idleShutdownS: { min: number; max: number; default: number };
+  };
+  defaultConstraints: {
+    minThroughputUph: number;
+    maxDefectRatePct: number;
+    maxTemperatureC: number;
+  };
+  conservativeMargins: {
+    referenceCapacityUphPerMps: number;
+    throughputCapacityUphPerMps: number;
+    throughputCapacityDeratePct: number;
+    throughputOutputDeratePct: number;
+    dutyCycleFraction: number;
+    startupLossPct: number;
+    defectBasePct: number;
+    defectReferenceSpeedMps: number;
+    defectSpeedSlopePctPerMps: number;
+    defectRateMultiplier: number;
+    defectAdditiveGuardPercentagePoints: number;
+    ambientTemperatureC: number;
+    processingIdlePowerKw: number;
+    processingDynamicPowerKw: number;
+    temperaturePerKwC: number;
+    temperatureRiseGuardPct: number;
+  };
+}
+
 class ExperimentService {
   public getExperiments = () => api.get<Experiment[]>('/experiments');
   public getExperimentById = (id: string) => api.get<Experiment>(`/experiments/${id}`);
@@ -37,6 +67,7 @@ class ExperimentService {
   public getReport = (id: string) => api.get<ExperimentReport>(`/experiments/${id}/report`);
   public exportResults = (id: string, format: 'json' | 'csv') =>
     api.text(`/experiments/${id}/export?format=${format}`);
+  public getValidatorPolicy = () => api.get<ValidatorPolicy>('/system/validator-policy');
 }
 
 export const experimentService = new ExperimentService();

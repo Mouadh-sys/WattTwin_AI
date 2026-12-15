@@ -78,6 +78,7 @@ export const RecommendationsPage: React.FC = () => {
           const isPending = rec.status === 'PENDING';
           const isApproved = rec.status === 'APPROVED';
           const isRejected = rec.status === 'REJECTED';
+          const validation = rec.constraintValidationResults;
 
           return (
             <div
@@ -141,8 +142,8 @@ export const RecommendationsPage: React.FC = () => {
                   <span className="text-lg font-bold font-mono text-slate-100 tabular-nums">
                     {rec.expectedThroughputUph} uph
                   </span>
-                  <span className="text-[10px] text-emerald-400 block font-mono">
-                    Contract &ge; 55 uph PASS
+                  <span className={`text-[10px] block font-mono ${validation.throughputSatisfied ? 'text-emerald-400' : 'text-rose-400'}`}>
+                    Configured throughput: {validation.throughputSatisfied ? 'SATISFIED' : 'NOT SATISFIED'}
                   </span>
                 </div>
 
@@ -151,8 +152,8 @@ export const RecommendationsPage: React.FC = () => {
                   <span className="text-lg font-bold font-mono text-slate-100 tabular-nums">
                     {rec.expectedQualityRatePct}%
                   </span>
-                  <span className="text-[10px] text-emerald-400 block font-mono">
-                    Defect rate &le; 4.0% PASS
+                  <span className={`text-[10px] block font-mono ${validation.qualitySatisfied ? 'text-emerald-400' : 'text-rose-400'}`}>
+                    Configured quality: {validation.qualitySatisfied ? 'SATISFIED' : 'NOT SATISFIED'}
                   </span>
                 </div>
 
@@ -161,7 +162,7 @@ export const RecommendationsPage: React.FC = () => {
                   <span className="text-xs font-bold font-mono text-cyan-300 block mt-1">
                     {rec.confidenceInterval}
                   </span>
-                  <span className="text-[10px] text-slate-400 block font-mono">3 Replicate Seeds</span>
+                  <span className="text-[10px] text-slate-400 block font-mono">Seeded simulation estimate</span>
                 </div>
 
                 <div className="p-3 rounded-lg bg-[#111726] border border-slate-800">
@@ -170,24 +171,24 @@ export const RecommendationsPage: React.FC = () => {
                     {rec.dataTrustStatus}
                   </span>
                   <span className="text-[10px] text-slate-400 block font-mono">
-                    Residuals within limit
+                    Trust gate: {rec.dataTrustStatus}
                   </span>
                 </div>
               </div>
 
               {/* Independent Safety Invariant Checklist */}
               <div className="p-3 rounded-lg bg-[#0b101c] border border-slate-800 flex flex-wrap items-center justify-between gap-3 text-xs font-mono">
-                <span className="flex items-center gap-1.5 text-slate-300">
-                  <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400" /> Throughput Bounds Satisfied
+                <span className={`flex items-center gap-1.5 ${validation.throughputSatisfied ? 'text-slate-300' : 'text-rose-300'}`}>
+                  <CheckCircle2 className={`w-3.5 h-3.5 ${validation.throughputSatisfied ? 'text-emerald-400' : 'text-rose-400'}`} /> Throughput {validation.throughputSatisfied ? 'Satisfied' : 'Not Satisfied'}
+                </span>
+                <span className={`flex items-center gap-1.5 ${validation.qualitySatisfied ? 'text-slate-300' : 'text-rose-300'}`}>
+                  <CheckCircle2 className={`w-3.5 h-3.5 ${validation.qualitySatisfied ? 'text-emerald-400' : 'text-rose-400'}`} /> Quality {validation.qualitySatisfied ? 'Satisfied' : 'Not Satisfied'}
+                </span>
+                <span className={`flex items-center gap-1.5 ${validation.safetyInvariantsSatisfied ? 'text-slate-300' : 'text-rose-300'}`}>
+                  <CheckCircle2 className={`w-3.5 h-3.5 ${validation.safetyInvariantsSatisfied ? 'text-emerald-400' : 'text-rose-400'}`} /> Thermal bounds {validation.safetyInvariantsSatisfied ? 'Satisfied' : 'Not Satisfied'}
                 </span>
                 <span className="flex items-center gap-1.5 text-slate-300">
-                  <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400" /> Product Quality Margin PASS
-                </span>
-                <span className="flex items-center gap-1.5 text-slate-300">
-                  <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400" /> Motor Thermal Safety Bounds Verified
-                </span>
-                <span className="flex items-center gap-1.5 text-slate-300">
-                  <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400" /> PLC Write Isolated
+                  <CheckCircle2 className="w-3.5 h-3.5 text-slate-500" /> External PLC write path unavailable
                 </span>
               </div>
 

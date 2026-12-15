@@ -14,8 +14,16 @@ from typing import Any, Literal
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 from pydantic.alias_generators import to_camel
 
-SPEED_BOUNDS = (0.4, 1.2)  # m/s
-IDLE_BOUNDS = (0, 120)  # seconds before an idle line is put in standby
+from app.domain.validator_policy import (
+    DEFAULT_IDLE_SHUTDOWN_S,
+    DEFAULT_MAX_DEFECT_RATE_PCT,
+    DEFAULT_MAX_TEMPERATURE_C,
+    DEFAULT_MIN_THROUGHPUT_UPH,
+    DEFAULT_SPEED_MPS,
+    IDLE_BOUNDS,
+    SPEED_BOUNDS,
+)
+
 MACHINES = ("M-101", "M-102", "M-103", "M-104")
 MACHINE_TYPES = {
     "M-101": "conveyor",
@@ -75,14 +83,14 @@ class CamelModel(BaseModel):
 class MachineParameters(CamelModel):
     """Operating setpoints = the two decision variables of the optimizer (report, A-09)."""
 
-    conveyor_speed_mps: float = Field(1.0, ge=SPEED_BOUNDS[0], le=SPEED_BOUNDS[1])
-    idle_shutdown_s: int = Field(120, ge=IDLE_BOUNDS[0], le=IDLE_BOUNDS[1])
+    conveyor_speed_mps: float = Field(DEFAULT_SPEED_MPS, ge=SPEED_BOUNDS[0], le=SPEED_BOUNDS[1])
+    idle_shutdown_s: int = Field(DEFAULT_IDLE_SHUTDOWN_S, ge=IDLE_BOUNDS[0], le=IDLE_BOUNDS[1])
 
 
 class Constraints(CamelModel):
-    min_throughput_uph: float = Field(200.0, gt=0)
-    max_defect_rate_pct: float = Field(4.0, gt=0, le=100)
-    max_temperature_c: float = Field(85.0, gt=20, le=200)
+    min_throughput_uph: float = Field(DEFAULT_MIN_THROUGHPUT_UPH, gt=0)
+    max_defect_rate_pct: float = Field(DEFAULT_MAX_DEFECT_RATE_PCT, gt=0, le=100)
+    max_temperature_c: float = Field(DEFAULT_MAX_TEMPERATURE_C, gt=20, le=200)
     enforce_safety_invariants: bool = True
 
 

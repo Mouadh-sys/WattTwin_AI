@@ -1,7 +1,7 @@
 """Independent validator: no import from the optimizer, the twin or the trust engine.
 
-It uses its own *conservative* envelope (deliberately duplicated, derated constants), so a wrong
-or poisoned twin cannot make an unsafe candidate pass. Two checks:
+It uses the canonical validator policy's *conservative* envelope, separate from the process model,
+so a wrong or poisoned twin cannot make an unsafe candidate pass. Two checks:
   * `validate_candidate` - before simulation (admissibility of the setpoints)
   * `validate_outcome`   - after simulation (what the plant actually did)
 `sign_verdict` / `verify_verdict` (Ed25519) bind a verdict to the exact setpoints + config hash;
@@ -20,13 +20,25 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import (
     Ed25519PublicKey,
 )
 
-from app.domain.models import IDLE_BOUNDS, SPEED_BOUNDS, Constraints, MachineParameters
-
-# Own conservative constants (not imported from the process model on purpose).
-CAP_UPH_PER_MPS = 570.0  # truth 600 (5% derate)
-DUTY = 0.5  # active share of a cycle (truth 150/300)
-STARTUP_LOSS = 10.0 / 150.0
-DERATE = 0.95
+from app.domain.models import Constraints, MachineParameters
+from app.domain.validator_policy import (
+    AMBIENT_TEMPERATURE_C,
+    CAP_UPH_PER_MPS,
+    DEFECT_ADDITIVE_GUARD_PCT,
+    DEFECT_BASE_PCT,
+    DEFECT_MULTIPLIER,
+    DEFECT_REFERENCE_SPEED_MPS,
+    DEFECT_SPEED_SLOPE_PCT_PER_MPS,
+    DUTY,
+    IDLE_BOUNDS,
+    PROCESSING_DYNAMIC_POWER_KW,
+    PROCESSING_IDLE_POWER_KW,
+    SPEED_BOUNDS,
+    STARTUP_LOSS,
+    TEMPERATURE_PER_KW_C,
+    TEMPERATURE_RISE_GUARD,
+    THROUGHPUT_OUTPUT_DERATE,
+)
 
 
 @dataclass
@@ -43,15 +55,24 @@ def validate_candidate(sp: MachineParameters, c: Constraints, demand_uph: float)
     if not IDLE_BOUNDS[0] <= d <= IDLE_BOUNDS[1]:
         v.append(Violation("BOUND_IDLE", f"idle shutdown {d}s outside {IDLE_BOUNDS}"))
 
-    thr_lb = DERATE * DUTY * min(demand_uph / DUTY, CAP_UPH_PER_MPS * s) * (1 - STARTUP_LOSS)
+    thr_lb = THROUGHPUT_OUTPUT_DERATE * DUTY * min(demand_uph / DUTY, CAP_UPH_PER_MPS * s) * (1 - STARTUP_LOSS)
     if c.enforce_safety_invariants and thr_lb < c.min_throughput_uph:
         v.append(Violation("MIN_THROUGHPUT", f"worst-case {thr_lb:.0f} uph < {c.min_throughput_uph}"))
 
-    defect_ub = 1.2 * (1.6 + 6.0 * max(0.0, s - 1.0) + 1.0)
+    defect_ub = DEFECT_MULTIPLIER * (
+        DEFECT_BASE_PCT
+        + DEFECT_SPEED_SLOPE_PCT_PER_MPS * max(0.0, s - DEFECT_REFERENCE_SPEED_MPS)
+        + DEFECT_ADDITIVE_GUARD_PCT
+    )
     if defect_ub > c.max_defect_rate_pct:
         v.append(Violation("MAX_DEFECT", f"worst-case {defect_ub:.2f}% > {c.max_defect_rate_pct}%"))
 
-    temp_ub = 25.0 + 4.0 * (2.0 + 8.6 * s * s) * 1.1
+    temp_ub = (
+        AMBIENT_TEMPERATURE_C
+        + TEMPERATURE_PER_KW_C
+        * (PROCESSING_IDLE_POWER_KW + PROCESSING_DYNAMIC_POWER_KW * s * s)
+        * TEMPERATURE_RISE_GUARD
+    )
     if c.enforce_safety_invariants and temp_ub > c.max_temperature_c:
         v.append(Violation("MAX_TEMPERATURE", f"worst-case {temp_ub:.0f} degC > {c.max_temperature_c}"))
     return v

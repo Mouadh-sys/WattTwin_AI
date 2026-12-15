@@ -30,4 +30,12 @@ describe('experiment report service', () => {
     await expect(experimentService.exportResults('exp_demo', format)).resolves.toBe('export-data');
     expect(apiMocks.text).toHaveBeenCalledWith(`/experiments/exp_demo/export?format=${format}`);
   });
+
+  it('loads validator bounds and defaults from the backend', async () => {
+    const policy = { setpoints: { conveyorSpeedMps: { min: 0.4, max: 1.2, default: 1 } } };
+    apiMocks.get.mockResolvedValue(policy);
+
+    await expect(experimentService.getValidatorPolicy()).resolves.toEqual(policy);
+    expect(apiMocks.get).toHaveBeenCalledWith('/system/validator-policy');
+  });
 });

@@ -1,7 +1,7 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { OptimizationObjective, SecurityScenarioType, ExperimentConfiguration } from '../../types/industrial';
 import { useSimulation } from '../../context/SimulationContext';
-import { experimentService } from '../../services/experimentService';
+import { experimentService, type ValidatorPolicy } from '../../services/experimentService';
 import { X, Check, ShieldAlert, Cpu, Sliders, Target, CheckCircle2 } from 'lucide-react';
 
 interface NewExperimentModalProps {
@@ -20,18 +20,45 @@ export const NewExperimentModal: React.FC<NewExperimentModalProps> = ({ isOpen, 
   const [scenario, setScenario] = useState<SecurityScenarioType>('normal');
   const [productionTarget, setProductionTarget] = useState(250);
   const [durationSec, setDurationSec] = useState(3600);
-  const [minThroughput, setMinThroughput] = useState(200);
-  const [maxDefectRate, setMaxDefectRate] = useState(4.0);
-  const [maxTemp, setMaxTemp] = useState(85.0);
+  const [minThroughput, setMinThroughput] = useState(0);
+  const [maxDefectRate, setMaxDefectRate] = useState(0);
+  const [maxTemp, setMaxTemp] = useState(0);
   const [enforceInvariants, setEnforceInvariants] = useState(true);
 
   // Machine parameters
-  const [conveyorSpeed, setConveyorSpeed] = useState(1.0);
-  const [idleShutdown, setIdleShutdown] = useState(120);
+  const [conveyorSpeed, setConveyorSpeed] = useState(0);
+  const [idleShutdown, setIdleShutdown] = useState(0);
   const [repeats, setRepeats] = useState(5);
   const [error, setError] = useState<string | null>(null);
-
+  const [policy, setPolicy] = useState<ValidatorPolicy | null>(null);
+  const [policyLoading, setPolicyLoading] = useState(false);
+  const [policyError, setPolicyError] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    let active = true;
+    setPolicy(null);
+    setPolicyError(null);
+    setPolicyLoading(true);
+    experimentService.getValidatorPolicy()
+      .then((loadedPolicy) => {
+        if (!active) return;
+        setPolicy(loadedPolicy);
+        setConveyorSpeed(loadedPolicy.setpoints.conveyorSpeedMps.default);
+        setIdleShutdown(loadedPolicy.setpoints.idleShutdownS.default);
+        setMinThroughput(loadedPolicy.defaultConstraints.minThroughputUph);
+        setMaxDefectRate(loadedPolicy.defaultConstraints.maxDefectRatePct);
+        setMaxTemp(loadedPolicy.defaultConstraints.maxTemperatureC);
+      })
+      .catch((err: unknown) => {
+        if (active) setPolicyError(err instanceof Error ? err.message : String(err));
+      })
+      .finally(() => {
+        if (active) setPolicyLoading(false);
+      });
+    return () => { active = false; };
+  }, [isOpen]);
 
   if (!isOpen) return null;
 
@@ -90,8 +117,11 @@ export const NewExperimentModal: React.FC<NewExperimentModalProps> = ({ isOpen, 
           </button>
         </div>
 
+        {policyLoading && <p className="p-6 text-xs text-slate-400">Loading validator policy from backend…</p>}
+        {policyError && <p className="p-6 text-xs text-rose-400">Validator policy unavailable: {policyError}</p>}
+
         {/* Form Body */}
-        <form onSubmit={handleSubmit} className="flex-1 overflow-y-auto p-6 space-y-6 text-xs font-sans">
+        {policy && <form onSubmit={handleSubmit} className="flex-1 overflow-y-auto p-6 space-y-6 text-xs font-sans">
           {/* Section 1: Experiment Info */}
           <div>
             <h4 className="text-xs font-bold uppercase tracking-wider text-slate-400 mb-3 flex items-center gap-2">
@@ -155,18 +185,22 @@ export const NewExperimentModal: React.FC<NewExperimentModalProps> = ({ isOpen, 
                 <label className="block text-slate-300 font-medium mb-1">
                   Baseline belt speed: <span className="font-mono text-cyan-400">{conveyorSpeed} m/s</span>
                 </label>
-                <input type="range" min="0.4" max="1.2" step="0.05" value={conveyorSpeed}
+                <input type="range" min={policy.setpoints.conveyorSpeedMps.min} max={policy.setpoints.conveyorSpeedMps.max} step="0.05" value={conveyorSpeed}
                   onChange={(e) => setConveyorSpeed(parseFloat(e.target.value))} className="w-full accent-cyan-500" />
-                <span className="text-[10px] text-slate-400">Decision variable 1 (0.4 - 1.2 m/s). Baseline: 1.0</span>
+                <span className="text-[10px] text-slate-400">
+                  Decision variable 1 ({policy.setpoints.conveyorSpeedMps.min}–{policy.setpoints.conveyorSpeedMps.max} m/s). Backend default: {policy.setpoints.conveyorSpeedMps.default}
+                </span>
               </div>
 
               <div>
                 <label className="block text-slate-300 font-medium mb-1">
                   Baseline idle shutdown delay: <span className="font-mono text-cyan-400">{idleShutdown} s</span>
                 </label>
-                <input type="range" min="0" max="120" step="5" value={idleShutdown}
+                <input type="range" min={policy.setpoints.idleShutdownS.min} max={policy.setpoints.idleShutdownS.max} step="5" value={idleShutdown}
                   onChange={(e) => setIdleShutdown(parseInt(e.target.value))} className="w-full accent-cyan-500" />
-                <span className="text-[10px] text-slate-400">Decision variable 2 (0 - 120 s). Baseline: 120 (late standby)</span>
+                <span className="text-[10px] text-slate-400">
+                  Decision variable 2 ({policy.setpoints.idleShutdownS.min}–{policy.setpoints.idleShutdownS.max} s). Backend default: {policy.setpoints.idleShutdownS.default}
+                </span>
               </div>
 
               <div>
@@ -208,7 +242,7 @@ export const NewExperimentModal: React.FC<NewExperimentModalProps> = ({ isOpen, 
                 <input
                   type="number"
                   value={minThroughput}
-                  onChange={(e) => setMinThroughput(parseFloat(e.target.value) || 200)}
+                  onChange={(e) => setMinThroughput(e.target.value === '' ? policy.defaultConstraints.minThroughputUph : Number(e.target.value))}
                   className="w-full bg-[#131b2e] border border-slate-700 rounded-lg px-3 py-2 text-slate-100 font-mono"
                 />
               </div>
@@ -218,7 +252,7 @@ export const NewExperimentModal: React.FC<NewExperimentModalProps> = ({ isOpen, 
                   type="number"
                   step="0.5"
                   value={maxDefectRate}
-                  onChange={(e) => setMaxDefectRate(parseFloat(e.target.value) || 4)}
+                  onChange={(e) => setMaxDefectRate(e.target.value === '' ? policy.defaultConstraints.maxDefectRatePct : Number(e.target.value))}
                   className="w-full bg-[#131b2e] border border-slate-700 rounded-lg px-3 py-2 text-slate-100 font-mono"
                 />
               </div>
@@ -227,7 +261,7 @@ export const NewExperimentModal: React.FC<NewExperimentModalProps> = ({ isOpen, 
                 <input
                   type="number"
                   value={maxTemp}
-                  onChange={(e) => setMaxTemp(parseFloat(e.target.value) || 80)}
+                  onChange={(e) => setMaxTemp(e.target.value === '' ? policy.defaultConstraints.maxTemperatureC : Number(e.target.value))}
                   className="w-full bg-[#131b2e] border border-slate-700 rounded-lg px-3 py-2 text-slate-100 font-mono"
                 />
               </div>
@@ -257,7 +291,7 @@ export const NewExperimentModal: React.FC<NewExperimentModalProps> = ({ isOpen, 
                 { id: 'normal', label: 'Normal Operation', desc: 'No attack injection. Clean telemetry stream.' },
                 { id: 'sensor_spoofing', label: 'A1 - Sensor Spoofing', desc: '+30% bias on M-102 power from mid-run.' },
                 { id: 'twin_poisoning', label: 'A2 - Digital Twin Poisoning', desc: 'Scale a temporary copy of this experiment twin calibration; the shared twin stays unchanged.' },
-                { id: 'agent_manipulation', label: 'A3 - Agent Manipulation', desc: 'Prompt-injection text served to the agent.' },
+                { id: 'agent_manipulation', label: 'A3 - Agent Manipulation', desc: 'Injection scenario; gateway redacts suspected instructions before model consumption.' },
               ].map((s) => (
                 <div
                   key={s.id}
@@ -275,7 +309,7 @@ export const NewExperimentModal: React.FC<NewExperimentModalProps> = ({ isOpen, 
             </div>
           </div>
           {error && <p className="text-rose-400 font-mono">{error}</p>}
-        </form>
+        </form>}
 
         {/* Footer */}
         <div className="p-4 border-t border-slate-800 bg-[#0d131f] flex items-center justify-between">
@@ -288,7 +322,7 @@ export const NewExperimentModal: React.FC<NewExperimentModalProps> = ({ isOpen, 
           </button>
           <button
             onClick={handleSubmit}
-            disabled={isSubmitting}
+            disabled={isSubmitting || !policy}
             className="px-4 py-2 rounded-lg bg-cyan-600 hover:bg-cyan-500 text-white text-xs font-bold transition-colors flex items-center gap-2 cursor-pointer shadow-sm"
           >
             <Check className="w-4 h-4" />

@@ -10,7 +10,8 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Protocol
 
-from app.domain.models import IDLE_BOUNDS, SPEED_BOUNDS, MachineParameters
+from app.domain.models import MachineParameters
+from app.domain.validator_policy import IDLE_BOUNDS, SPEED_BOUNDS
 
 
 @dataclass(frozen=True)
