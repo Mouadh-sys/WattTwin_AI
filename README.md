@@ -50,13 +50,15 @@ safe by design (the OutputValidator rejects it and no recommendation is created)
 ## Run the demo with Docker Compose
 ```bash
 cp .env.example .env
-WATTTWIN_GIT_SHA="$(git rev-parse HEAD)" docker compose --profile app up --build
+WATTTWIN_GIT_SHA="$(git rev-parse HEAD)" WATTTWIN_PLANT=plc_emulator docker compose --profile app up --build
 ```
-The demo is bound to localhost: frontend `http://localhost:3000`, backend `http://localhost:8000`, and agent service
-`http://localhost:8100` (PostgreSQL is `localhost:5433`). Log in with `engineer`/`engineer`, `approver`/`approver`,
-`auditor`/`auditor`, or `admin`/`admin`; these credentials and the `.env.example` secrets are for local development
-only. This Compose profile uses the simulated Python plant. It does **not** start OpenPLC or provide a Modbus TCP
-endpoint.
+The demo is bound to localhost: frontend `http://localhost:3000`, backend `http://localhost:8000`, agent service
+`http://localhost:8100`, PostgreSQL `localhost:5433`, and Modbus TCP `localhost:5020` (container port 502). Log in
+with `engineer`/`engineer`, `approver`/`approver`, `auditor`/`auditor`, or `admin`/`admin`; these credentials and the
+`.env.example` secrets are for local development only. The Compose profile includes a **PyModbus PLC emulator** that
+executes a Python port of `industrial/oip-project/plc/program.st`; it is explicitly **not OpenPLC Runtime**. Leave
+`WATTTWIN_PLANT=fake` (the default) for fast runs, or use `WATTTWIN_PLANT=plc_emulator` as above to route simulation
+steps through the emulator and Modbus collector. `/system/services` reports the live emulator/Modbus connection.
 Container builds install the exact runtime versions in `backend/requirements.lock` and
 `agent-service/requirements.lock`; manifests record the backend commit and its lockfile hash. Set
 `WATTTWIN_GIT_SHA` as shown so a container run records the source commit (otherwise it is marked `unavailable`).
@@ -87,9 +89,10 @@ python3 scripts/evaluate.py     # real A1/A2/A3 + deterministic-vs-agent numbers
 `docs/evaluation_results_sample.json` is one real run. **Only quote numbers produced by `evaluate.py` in the report.**
 
 ## Honest limits
-* Default plant: seeded Python model (`FakePlant`). With `WATTTWIN_PLANT=oip` the belt, boxes and PLC phases run in the
-  **Open Industry Project** headless runner (`docs/integration/oip-integration.md`); energy, temperature and defects remain
-  modelled (OIP has no energy signal). **OpenPLC / Modbus TCP is not integrated.** Everything is labelled SIMULATED.
+* Default plant: seeded Python model (`FakePlant`). With `WATTTWIN_PLANT=oip` the belt, boxes and embedded PLC phases run
+  in **Open Industry Project** (`docs/integration/oip-integration.md`). With `WATTTWIN_PLANT=plc_emulator`, simulation
+  steps exchange Modbus TCP with the PyModbus emulator; its Python PLC port is not a compiled IEC runtime. **OpenPLC is
+  not integrated**, and energy, temperature and defects remain modelled. Everything is labelled SIMULATED.
 * The model is low-order; gains are simulated estimates. Numbers differ between the Python plant and OIP; quote only what `evaluate.py` prints for the plant you used.
 * Trust engine limits (measured): +30 % bias, −40 % drop, freeze, out-of-range, dropout and stale are detected in
   100 % of seeds; **+5 % and +10 % bias are NOT detected**. Twin poisoning is detected except 3 % poison with an

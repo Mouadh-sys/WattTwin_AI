@@ -28,6 +28,7 @@ class Settings(BaseSettings):
     sim_modbus_host: str = "127.0.0.1"
     sim_modbus_port: int = Field(default=5020, ge=1, le=65535)
     modbus_unit_id: int = Field(default=1, ge=0, le=255)
+    plant: Literal["fake", "oip", "plc_emulator"] = "fake"
 
     openplc_url: str = "https://127.0.0.1:8443"
     openplc_user: str = "openplc"

@@ -218,7 +218,14 @@ class OipPlant(FakePlant):
 
 
 def make_plant(duration_s: float = 3600.0) -> FakePlant:
-    """Plant factory: WATTTWIN_PLANT=oip selects the OIP-backed plant, anything else the Python plant."""
-    if os.environ.get("WATTTWIN_PLANT", "fake").lower() == "oip":
+    """Select the configured adapter; FakePlant remains the fast default."""
+    adapter = os.environ.get("WATTTWIN_PLANT", "fake").lower()
+    if adapter == "plc_emulator":
+        from app.core.config import get_settings
+        from app.domain.modbus_plant import ModbusPlant
+
+        settings = get_settings()
+        return ModbusPlant(settings.sim_modbus_host, settings.sim_modbus_port, settings.modbus_unit_id)
+    if adapter == "oip":
         return OipPlant(duration_s=duration_s)
     return FakePlant()

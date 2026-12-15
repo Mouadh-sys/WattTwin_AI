@@ -12,10 +12,12 @@ from typing import Any
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import JSONResponse, PlainTextResponse
 from pydantic import BaseModel, Field
+from pymodbus.client import ModbusTcpClient
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.core.auth import Principal, check_login, current_principal, issue_token, require
+from app.core.config import get_settings
 from app.db.models import AuditEvent, Experiment, SecurityEvent, TelemetrySample, TrustAssessment
 from app.db.session import get_db
 from app.domain.models import ExperimentConfig
@@ -365,6 +367,7 @@ def security_events(db: Session = Depends(get_db), _: Principal = ANY) -> list[d
 
 @router.get("/system/services")
 def services(request: Request, _: Principal = ANY) -> list[dict[str, Any]]:
+    settings = get_settings()
     agent: dict[str, Any] = {
         "id": "agent",
         "name": "Agent microservice",
@@ -379,21 +382,58 @@ def services(request: Request, _: Principal = ANY) -> list[dict[str, Any]]:
         agent |= {"status": "ONLINE", "details": f"platform={h.get('platform')} v{h.get('version')}"}
     except Exception:  # noqa: BLE001
         agent["details"] = "not reachable"
+    client = ModbusTcpClient(settings.sim_modbus_host, port=settings.sim_modbus_port, timeout=0.5)
+    emulator_health = "OFFLINE"
+    emulator_error = f"cannot connect to {settings.sim_modbus_host}:{settings.sim_modbus_port}"
+    try:
+        if not client.connect():  # type: ignore[no-untyped-call]
+            raise ConnectionError(emulator_error)
+        coils = client.read_coils(0, count=2, slave=settings.modbus_unit_id)
+        registers = client.read_holding_registers(100, count=3, slave=settings.modbus_unit_id)
+        if coils.isError() or registers.isError():
+            raise ConnectionError("PLC emulator returned a Modbus error response")
+        emulator_health = "ONLINE"
+    except Exception as exc:  # noqa: BLE001
+        emulator_error = str(exc)
+    finally:
+        client.close()  # type: ignore[no-untyped-call]
+
+    emulator_selected = settings.plant == "plc_emulator"
+    emulator_status = emulator_health if emulator_selected or emulator_health == "ONLINE" else "NOT CONFIGURED"
+    emulator_details = (
+        "Emulated PLC (PyModbus port of program.st); Modbus TCP exchange is active. "
+        "Process energy and temperature remain modelled."
+        if emulator_health == "ONLINE" and emulator_selected
+        else f"Emulated PLC is healthy but unused; backend adapter is {settings.plant}."
+        if emulator_health == "ONLINE"
+        else f"Emulated PLC is not reachable: {emulator_error}"
+    )
+    modbus_status = emulator_health if emulator_selected else "NOT CONFIGURED"
+    plant_status = "ONLINE" if settings.plant == "fake" else emulator_health if emulator_selected else "DEGRADED"
     return [
         {"id": "api", "name": "FastAPI backend", "status": "ONLINE"},
         {
             "id": "plant",
             "name": "Simulator",
-            "status": "DEGRADED",
-            "details": "FakePlant (Python adapter). The Open Industry Project / OpenPLC loop is not "
-            "integrated: results are simulated by the analytical plant model.",
+            "status": plant_status,
+            "details": (
+                "FakePlant (seeded Python simulation adapter)."
+                if settings.plant == "fake"
+                else f"Selected adapter: {settings.plant}. {emulator_details}"
+            ),
         },
-        {"id": "openplc", "name": "OpenPLC", "status": "NOT CONFIGURED"},
+        {"id": "openplc", "name": "OpenPLC Runtime", "status": "NOT CONFIGURED"},
+        {
+            "id": "plc-emulator",
+            "name": "PLC Emulator (PyModbus)",
+            "status": emulator_status,
+            "details": emulator_details,
+        },
         {
             "id": "modbus",
             "name": "Modbus TCP",
-            "status": "NOT CONFIGURED",
-            "details": "No Modbus TCP connection is configured; telemetry is simulated by the plant model.",
+            "status": modbus_status,
+            "details": emulator_details,
         },
         agent,
     ]

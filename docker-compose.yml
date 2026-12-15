@@ -17,6 +17,27 @@ services:
       retries: 10
     restart: unless-stopped
 
+  plc-emulator:
+    profiles: ["app"]
+    build: ./backend
+    command: ["python", "-m", "app.services.plc_emulator"]
+    environment:
+      PLC_EMULATOR_HOST: 0.0.0.0
+      PLC_EMULATOR_PORT: "502"
+    ports: ["127.0.0.1:5020:502"]
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "python",
+          "-c",
+          "from pymodbus.client import ModbusTcpClient; c=ModbusTcpClient('127.0.0.1',port=502,timeout=1); ok=c.connect(); r=c.read_holding_registers(100,count=3,slave=1) if ok else None; c.close(); raise SystemExit(0 if r and not r.isError() else 1)",
+        ]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    restart: unless-stopped
+
   backend:
     profiles: ["app"]
     build:
@@ -32,9 +53,14 @@ services:
       WATTTWIN_AGENT_SERVICE_URL: http://agent-service:8100
       WATTTWIN_AGENT_SERVICE_KEY: ${WATTTWIN_AGENT_SERVICE_KEY:-dev-agent-bff-key}
       WATTTWIN_CORS_ORIGINS: http://localhost:3000
+      WATTTWIN_PLANT: ${WATTTWIN_PLANT:-fake}
+      WATTTWIN_SIM_MODBUS_HOST: plc-emulator
+      WATTTWIN_SIM_MODBUS_PORT: "502"
+      WATTTWIN_MODBUS_UNIT_ID: "1"
     ports: ["127.0.0.1:8000:8000"]
     depends_on:
       postgres: {condition: service_healthy}
+      plc-emulator: {condition: service_healthy}
     restart: unless-stopped
 
   agent-service:

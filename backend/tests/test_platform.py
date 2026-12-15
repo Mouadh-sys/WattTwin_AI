@@ -174,7 +174,7 @@ def test_system_services_report_unconfigured_modbus(c, H):
     services = {service["id"]: service for service in c.get(f"{API}/system/services", headers=H["engineer"]).json()}
     assert services["openplc"]["status"] == "NOT CONFIGURED"
     assert services["modbus"]["status"] == "NOT CONFIGURED"
-    assert "is configured" in services["modbus"]["details"]
+    assert services["plc-emulator"]["status"] in {"ONLINE", "NOT CONFIGURED"}
 
 
 def test_experiment_start_returns_queued_and_worker_completes(c, H):

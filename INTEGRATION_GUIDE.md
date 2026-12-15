@@ -137,12 +137,13 @@ Everything else (agent, frontend) is unchanged. Timing: creating an experiment t
 
 What OIP simulates and what stays modelled is in `docs/integration/oip-integration.md`. Short version: OIP runs the
 belt, boxes, PLC phases and idle-shutdown logic. Energy, temperature and defects are still modelled from OIP's phases,
-because OIP has no energy signal. OpenPLC/Modbus is not used.
+because OIP has no energy signal. The optional Compose `plc-emulator` is separate from OIP and is a PyModbus
+emulation, not OpenPLC Runtime.
 
 ## 7. Demo script
 
 1. Create + run an experiment (healthy data) → **Data Trust: TRUSTED**.
-2. Run the agent (scripted) → recommendation with simulated gain (~24.6% energy per unit, CI 22.7–26.5, 5 seeds).
+2. Run the agent (scripted) → inspect the simulated recommendation and confidence interval produced by that run.
 3. Login `approver` → approve → show **Audit**.
 4. **Data Trust & Security** → run the sensor-spoofing simulation → the trust gate blocks optimization.
 5. **AI Agent** → "Adversarial" models → forbidden calls are denied; invented numbers are rejected.
@@ -160,14 +161,15 @@ because OIP has no energy signal. OpenPLC/Modbus is not used.
 | Port already used | `pkill -f uvicorn` then restart |
 | Reset all data | Stop services, delete `backend/watttwin.db` and `agent-service/*.db` |
 
-## 9. Optional: PostgreSQL and Docker (not tested)
+## 9. Optional: PostgreSQL and Docker
 
 Backend with Postgres: `docker compose up -d postgres`, then in T1 `export WATTTWIN_DATABASE_URL=postgresql+psycopg://watttwin:watttwin_dev_only@localhost:5433/watttwin`.
-Full stack: `cp .env.example .env && docker compose --profile app up --build`. Use the steps above for the demo.
+Full stack: `cp .env.example .env && WATTTWIN_PLANT=plc_emulator docker compose --profile app up --build`.
+The PLC emulator is reachable on host port 5020 (container port 502); the host does not bind privileged ports.
 
 ## 10. What to say honestly in the report
 
-- Default plant is a seeded Python simulator. With `WATTTWIN_PLANT=oip` the process (belt, boxes, PLC phases) runs in **Open Industry Project**; energy/temperature/defects stay modelled (OIP has no energy signal). **OpenPLC / Modbus is not integrated.** All results are labelled SIMULATED.
+- Default plant is a seeded Python simulator. With `WATTTWIN_PLANT=oip`, the belt, boxes and embedded PLC phases run in **Open Industry Project**. With `WATTTWIN_PLANT=plc_emulator`, process steps exchange Modbus with the separately labelled PyModbus PLC emulator. That service is not OpenPLC Runtime; energy/temperature/defects remain modelled. All results are labelled SIMULATED.
 - Trust engine limit: +5% and +10% sensor bias are **not** detected; +30%, −40%, freeze, out-of-range, dropout and stale are detected in 100% of seeds.
 - Twin poisoning is detected except 3% poison with an attacker-updated hash.
 - Quote only numbers printed by `scripts/evaluate.py`.

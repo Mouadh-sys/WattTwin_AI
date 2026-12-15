@@ -1,8 +1,8 @@
-# Modbus TCP signal map (DRAFT — not yet validated)
+# Modbus TCP signal map
 
-Status: **proposal for the Phase 0 feasibility loop.** No row in this document is
-"verified" until the loop in `simulator-feasibility.md` runs and the addresses are read
-back from the PLC.
+Status: the OpenPLC/OIP mapping below remains a proposal. Section 8 documents the
+separately labelled PyModbus PLC emulator map, validated by a local TCP read/write
+integration test. The emulator map is not evidence that OpenPLC Runtime is integrated.
 
 ## 1. Direction — the inversion that matters
 
@@ -137,3 +137,40 @@ The Editor commit and STruC++ version are pinned in `configurations/versions.loc
    needs a contract test?
 4. Can the runner expose a *deterministic* tag trace with timestamps, or only end-of-run
    assertions? This determines whether telemetry can be time-series rather than snapshots.
+
+## 8. Validated PyModbus PLC emulator map
+
+The Compose service `plc-emulator` is a **PLC emulator, not OpenPLC**. It executes a
+Python port of `industrial/oip-project/plc/program.st` once for each requested group of
+virtual 10 ms scans. The backend's `ModbusPlant` adapter writes the process/controller
+inputs with FC16, reads outputs with FC1/FC3, and uses the collected phase and speed in
+the simulated process. Host TCP `127.0.0.1:5020` maps to service TCP port `502`; the
+backend reaches it as `plc-emulator:502` inside Compose.
+
+All protocol addresses are zero-based. REAL and DINT values use high-word-first IEEE-754
+and signed 32-bit encoding respectively. These addresses describe the emulator mailbox;
+they are **not** claimed as an OpenPLC `%I/%Q` deployment mapping.
+
+| Program signal | Modbus area/address | Encoding | Direction |
+|---|---|---|---|
+| `SpeedCmd` | Holding registers 0-1 | REAL, high word first | Collector writes |
+| `IdleShutdownS` | Holding registers 2-3 | REAL, high word first | Collector writes |
+| `FeedRateUph` | Holding registers 4-5 | REAL, high word first | Collector writes |
+| `Demand` | Holding register 6 | UINT16 (0/1) | Collector writes |
+| `BeltRunning` | Holding register 7 | UINT16 (0/1) | Collector writes |
+| `BeltVel` | Holding registers 8-9 | REAL, high word first | Collector writes |
+| `BeltTravel` | Holding registers 10-11 | REAL, high word first | Collector writes |
+| `Spawned` | Holding registers 12-13 | DINT, high word first | Collector writes |
+| `Delivered` | Holding registers 14-15 | DINT, high word first | Collector writes |
+| `ScanTicks` | Holding register 16 | UINT16 virtual 10 ms scan count; write triggers the PLC scan | Collector writes |
+| `Reset` | Holding register 17 | FC6, write 1 to restore initial controller state | Collector writes |
+| `Belt1Run` | Coil 0 | BOOL | Collector reads |
+| `SpawnerRun` | Coil 1 | BOOL | Collector reads |
+| `SpeedSP` | Holding registers 100-101 | REAL, high word first | Collector reads |
+| `Phase` | Holding register 102 | INT (0 standby, 1 idle, 2 active, 3 startup) | Collector reads |
+
+Validation evidence: `backend/tests/test_plc_emulator.py` starts the service on an
+ephemeral unprivileged port, writes controller inputs using FC16, and reads back the
+changed `Phase` and `Belt1Run` outputs using FC3/FC1. The same test exercises the
+backend simulator adapter and verifies its collected line tags. OpenPLC/OIP address
+compatibility, hardware, and production network use remain unvalidated.
