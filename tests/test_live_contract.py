@@ -40,6 +40,18 @@ def new_experiment(backend, **over):
     return e["id"], tok
 
 
+def test_backend_and_agent_http_services_are_ready(backend, agent_server):
+    backend_health = call(backend + "/api/v1/health")[1]
+    agent_health = call(agent_server + "/api/v1/health")[1]
+    assert backend_health["service"] == "watttwin-backend"
+    assert agent_health["service"] == "watttwin-agent"
+    services = call(
+        backend + "/api/v1/system/services",
+        token=login(backend, "engineer"),
+    )[1]
+    assert next(service for service in services if service["id"] == "agent")["status"] == "ONLINE"
+
+
 def test_normal_run_end_to_end(backend, agent):
     exp, _ = new_experiment(backend)
     run = agent.run_sync(ENGINEER, exp)
