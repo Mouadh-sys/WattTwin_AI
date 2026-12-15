@@ -61,7 +61,7 @@ def create_app(settings: Settings | None = None, service: AgentService | None = 
     auth = authenticator or _authenticator(settings)
     limiter = RateLimiter(settings.rate_limit_per_min)
     app = FastAPI(title="WattTwin Agent Service", version=__version__,
-                  description="LLM agent + governed MCP tool gateway. Simulation only; never writes to a PLC.")
+                  description="LLM agent with HTTP function calling and a governed tool gateway; optional MCP stdio. Simulation only; never writes to a PLC.")
     if settings.cors_origins:
         app.add_middleware(CORSMiddleware, allow_origins=list(settings.cors_origins), allow_methods=["GET", "POST"],
                            allow_headers=["authorization", "content-type"])

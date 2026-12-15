@@ -54,7 +54,7 @@ agent-service/
 ### Request and control flow
 
 ```text
-HTTP / MCP
+HTTP function calling (default) / MCP stdio (optional, not deployed)
    |
    v
 API boundary -> Application service -> AgentRunner -> LLM adapter
@@ -173,6 +173,7 @@ The `mock` and `mock_adversarial:<attack>` modes are for tests/demo only.
 - Tests cover the gateway, agent flow, scenarios, adversarial model behavior, API layer and validation.
 - The Groq adapter has not yet been tested against a live Groq account/model. Run a synthetic end-to-end request after configuring your key.
 - The optional MCP server is not runtime-verified in this environment; test it with the pinned MCP SDK and MCP Inspector before relying on it.
+- The Compose deployment and backend integration use the agent service's HTTP API and internal ToolGateway; the optional MCP stdio server is not installed or started by the Docker image.
 - `HttpPlatform` is currently an adapter contract proposal; the actual WattTwin backend integration still needs to be implemented and verified.
 
 ## Known limitations

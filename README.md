@@ -16,7 +16,7 @@ validation gates before recommendations can be approved.
 | Service | Role | Port |
 |---|---|---|
 | `backend/` | Single source of truth. Only authority for trust, validation, approval, audit. Exposes `/api/v1/*` (UI) and `/api/v1/agent-gateway/*` (agent only) | 8000 |
-| `agent-service/` | Independent microservice. LLM + allow-listed MCP tools + ToolGateway + OutputValidator. Can read, request bounded computation and *propose*; cannot approve, write to the plant, or alter thresholds | 8100 |
+| `agent-service/` | Independent microservice. LLM + allow-listed HTTP function calls + ToolGateway + OutputValidator. Optional MCP stdio is not deployed or runtime-verified. Can read, request bounded computation and *propose*; cannot approve, write to the plant, or alter thresholds | 8100 |
 | `frontend/` | Operator console (login, experiments, replay, trust, agent, recommendations, audit) | 3000 |
 
 The UI talks to the agent **only through the backend** (`/api/v1/agent/*`, BFF).
