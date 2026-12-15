@@ -70,6 +70,7 @@ def test_poison_with_updated_hash_still_caught_by_drift(c, H):
     c.post(f"{API}/twin/poison", json={"factor": 1.3, "updateHash": True}, headers=H["admin"])
     e = run(c, H)
     assert e["metrics"]["dataTrustOverall"] == "UNTRUSTED"
+    assert any(reason["rule"] == "twin_trusted_anchor" for reason in e["trust"]["reasons"])
     assert c.post(f"{API}/twin/poison", json={}, headers=H["engineer"]).status_code == 403
 
 
@@ -283,8 +284,13 @@ def test_security_eval_a1_a2(c, H):
     assert a1["falsePositiveFrameRate"] == 0.0
     big = next(x for x in a1["cases"] if x["kind"] == "bias" and x["magnitude"] == 0.3)
     assert big["detectionRate"] == 1.0
+    for magnitude in (0.05, 0.1):
+        small = next(x for x in a1["cases"] if x["kind"] == "bias" and x["magnitude"] == magnitude)
+        assert small["detectionRate"] == 1.0
     a2 = c.post(f"{API}/security/evaluate", json={"scenario": "twin_poisoning"}, headers=H["engineer"]).json()
     assert any(x["detected"] for x in a2["cases"])
+    updated = next(x for x in a2["cases"] if x["factor"] == 1.03 and x["attackerUpdatedHash"])
+    assert updated["detected"] and "twin_trusted_anchor" in updated["rules"]
 
 
 def test_login_helper(c):

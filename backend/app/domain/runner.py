@@ -21,7 +21,7 @@ from app.domain.oip_plant import make_plant
 from app.domain.plant import FakePlant
 from app.domain.process_model import ModelCoeffs
 from app.domain.telemetry import Frame, Reading
-from app.domain.trust import TWIN_COEFFS, TrustContext, TrustDecision, assess
+from app.domain.trust import DRIFT_WINDOW, TWIN_COEFFS, TrustContext, TrustDecision, assess
 
 
 @dataclass
@@ -87,7 +87,7 @@ def run_once(
         if injector:
             frame = injector.apply(frame)
         frames.append(frame)
-        decisions.append(assess(frames[-10:], ctx))
+        decisions.append(assess(frames[-DRIFT_WINDOW:], ctx))
         obs_power_kwh += (
             sum(r.value for m in MACHINES if (r := frame.readings[f"{m}.power_kw"]).value is not None) * period / 3600.0
         )

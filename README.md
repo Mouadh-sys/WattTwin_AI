@@ -95,8 +95,10 @@ python3 scripts/evaluate.py     # real A1/A2/A3 + deterministic-vs-agent numbers
   not integrated**, and energy, temperature and defects remain modelled. Everything is labelled SIMULATED.
 * The model is low-order; gains are simulated estimates. Numbers differ between the Python plant and OIP; quote only what `evaluate.py` prints for the plant you used.
 * Trust engine limits (measured): +30 % bias, −40 % drop, freeze, out-of-range, dropout and stale are detected in
-  100 % of seeds; **+5 % and +10 % bias are NOT detected**. Twin poisoning is detected except 3 % poison with an
-  attacker-updated hash.
+  100 % of five seeds; the windowed drift rule detected +5 % and +10 % power bias in all five seeds (mean delays
+  402 s and 186 s; 0 % false-positive frame rate). A code-pinned twin hash detects tested hash-updated poisoning
+  from 3 % upward. See [`docs/integration/trust-rules.md`](docs/integration/trust-rules.md) for rule thresholds and
+  evaluation scope.
 * Validator signing key is ephemeral unless `WATTTWIN_VALIDATOR_KEY_B64` is set. In-process auth is minimal (static users, HS256 JWT).
 * Not covered: TLS, multi-tenant, key rotation, a UI panel for the A3 table (use `evaluate.py`).
 

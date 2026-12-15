@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass, field
+from statistics import mean
 
 from app.domain.models import MACHINES, MachineParameters, TrustAction, TrustState
 from app.domain.process_model import (
@@ -17,7 +18,7 @@ from app.domain.process_model import (
     active_throughput,
     machine_power,
 )
-from app.domain.telemetry import CONTINUOUS_SUFFIXES, Frame
+from app.domain.telemetry import CONTINUOUS_SUFFIXES, UNITS, Frame
 
 DYN_FIELDS = ("dyn_kw_1", "dyn_kw_2", "dyn_kw_3", "dyn_kw_4")
 # Calibrated twin: close to the plant truth but not identical (3% model error).
@@ -35,6 +36,16 @@ SIGMA_REL, SIGMA_ABS = 0.06, 0.10
 Z_SUSPECT, PERSIST = 3.0, 3
 DT_SUSPECT_C, DT_UNTRUSTED_C = 12.0, 20.0
 THERMAL_TAU_S = 60.0
+EXPECTED_TAGS = {f"{machine}.{metric}" for machine in MACHINES for metric in UNITS if metric in CONTINUOUS_SUFFIXES}
+EXPECTED_TAGS |= {f"line.{metric}" for metric in UNITS if metric not in CONTINUOUS_SUFFIXES}
+MAX_RATE_PER_S = {
+    "power_kw": 3.0,
+    "temperature_c": 1.0,
+    "vibration_mm_s": 2.0,
+    "speed_mps": 0.5,
+    "throughput_uph": 250.0,
+}
+DRIFT_WINDOW, DRIFT_MIN_SAMPLES, DRIFT_THRESHOLD = 20, 4, 0.06
 
 
 @dataclass
@@ -71,7 +82,10 @@ class TrustContext:
 
 def _phase(frame: Frame) -> int | None:
     r = frame.readings.get("line.state")
-    return None if r is None or r.value is None else int(round(r.value))
+    if r is None or r.value is None or not math.isfinite(r.value) or not r.value.is_integer():
+        return None
+    phase = int(r.value)
+    return phase if phase in range(4) else None
 
 
 def _z(frame: Frame, m: str, ctx: TrustContext) -> float | None:
@@ -98,17 +112,36 @@ def _expected_temp(history: list[Frame], m: str, ctx: TrustContext) -> float | N
 
 
 def assess(history: list[Frame], ctx: TrustContext) -> TrustDecision:
-    """Evaluate the latest frame using up to the last 10 frames of history."""
+    """Evaluate the latest frame using the recent telemetry window."""
     cur, period_s = history[-1], ctx.period_s
     reasons: list[Reason] = []
     S, U = TrustState.SUSPECT, TrustState.UNTRUSTED
 
+    if not math.isfinite(cur.sim_time_s) or cur.sim_time_s < 0 or cur.sequence < 0:
+        reasons.append(Reason("schema", "frame", "time and sequence must be finite and non-negative", U))
+
+    for tag in sorted(EXPECTED_TAGS - cur.readings.keys()):
+        reasons.append(Reason("schema", tag, "required telemetry tag is absent", U))
+
     for tag, r in cur.readings.items():
-        metric = tag.split(".")[1]
+        if tag not in EXPECTED_TAGS:
+            reasons.append(Reason("schema", tag, "telemetry tag is not in the registered schema", U))
+            continue
+        metric = tag.rpartition(".")[2]
+        expected_unit = UNITS[metric]
+        if r.unit != expected_unit:
+            reasons.append(Reason("schema", tag, f"unit {r.unit!r} does not match {expected_unit!r}", U))
+            continue
         if r.value is None:
             prev = history[-2].readings.get(tag) if len(history) > 1 else None
             sev = U if prev is not None and prev.value is None else S
             reasons.append(Reason("missing_value", tag, "no value received", sev))
+            continue
+        if not math.isfinite(r.value):
+            reasons.append(Reason("schema", tag, "telemetry value must be finite", U))
+            continue
+        if not math.isfinite(r.source_time_s):
+            reasons.append(Reason("schema", tag, "source timestamp must be finite", U))
             continue
         age = cur.sim_time_s - r.source_time_s
         if age > 3 * period_s:
@@ -116,6 +149,41 @@ def assess(history: list[Frame], ctx: TrustContext) -> TrustDecision:
         lo, hi = LIMITS.get(metric, (float("-inf"), float("inf")))
         if not lo <= r.value <= hi:
             reasons.append(Reason("range", tag, f"{r.value:.2f} outside [{lo}, {hi}]", U))
+        if metric == "state" and (not r.value.is_integer() or int(r.value) not in range(4)):
+            reasons.append(Reason("schema", tag, "state must be an integer phase from 0 to 3", U))
+
+    if len(history) > 1:
+        prev_frame = history[-2]
+        elapsed = cur.sim_time_s - prev_frame.sim_time_s
+        if elapsed <= 0 or cur.sequence <= prev_frame.sequence:
+            reasons.append(Reason("schema", "frame", "time and sequence must increase between frames", U))
+        else:
+            for tag, current in cur.readings.items():
+                previous = prev_frame.readings.get(tag)
+                if (
+                    tag not in EXPECTED_TAGS
+                    or previous is None
+                    or current.value is None
+                    or previous.value is None
+                    or not math.isfinite(current.value)
+                    or not math.isfinite(previous.value)
+                ):
+                    continue
+                metric = tag.rpartition(".")[2]
+                if metric in {"units_total", "defects_total"}:
+                    if current.value < previous.value:
+                        reasons.append(Reason("rate_of_change", tag, "monotonic counter decreased", U))
+                    continue
+                max_rate = MAX_RATE_PER_S.get(metric)
+                if max_rate is not None and abs(current.value - previous.value) / elapsed > max_rate:
+                    reasons.append(
+                        Reason(
+                            "rate_of_change",
+                            tag,
+                            f"change exceeds {max_rate:g} {UNITS[metric]}/s",
+                            U,
+                        )
+                    )
 
     for m in MACHINES:
         recent = [z for f in history[-PERSIST:] if (z := _z(f, m, ctx)) is not None]
@@ -129,6 +197,27 @@ def assess(history: list[Frame], ctx: TrustContext) -> TrustDecision:
                     U if persistent else S,
                 )
             )
+        power_drift = []
+        for frame in history[-DRIFT_WINDOW:]:
+            if _phase(frame) != 2:
+                continue
+            reading = frame.readings.get(f"{m}.power_kw")
+            if reading is None or reading.value is None or not math.isfinite(reading.value):
+                continue
+            expected = ctx.expected_power(2)[m]
+            if expected > 0:
+                power_drift.append((reading.value - expected) / expected)
+        if len(power_drift) >= DRIFT_MIN_SAMPLES:
+            avg_drift = mean(power_drift)
+            if abs(avg_drift) > DRIFT_THRESHOLD:
+                reasons.append(
+                    Reason(
+                        "windowed_drift",
+                        f"{m}.power_kw",
+                        f"mean active power residual {avg_drift:+.1%} over {len(power_drift)} frames",
+                        U,
+                    )
+                )
         t = cur.readings.get(f"{m}.temperature_c")
         t_exp = _expected_temp(history, m, ctx) if len(history) >= 3 else None
         if t is not None and t.value is not None and t_exp is not None:

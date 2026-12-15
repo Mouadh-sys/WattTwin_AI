@@ -170,7 +170,7 @@ The PLC emulator is reachable on host port 5020 (container port 502); the host d
 ## 10. What to say honestly in the report
 
 - Default plant is a seeded Python simulator. With `WATTTWIN_PLANT=oip`, the belt, boxes and embedded PLC phases run in **Open Industry Project**. With `WATTTWIN_PLANT=plc_emulator`, process steps exchange Modbus with the separately labelled PyModbus PLC emulator. That service is not OpenPLC Runtime; energy/temperature/defects remain modelled. All results are labelled SIMULATED.
-- Trust engine limit: +5% and +10% sensor bias are **not** detected; +30%, −40%, freeze, out-of-range, dropout and stale are detected in 100% of seeds.
-- Twin poisoning is detected except 3% poison with an attacker-updated hash.
+- Trust engine measurement (five FakePlant seeds): +5%, +10%, and +30% positive power bias were detected in all seeds (mean delays 402 s, 186 s, and 18 s; 0% false-positive frame rate). −40% bias, freeze, out-of-range, dropout, and stale were also detected in all seeds.
+- The code-pinned twin hash detects tested poisoning from 3% upward even when the database hash is updated. See `docs/integration/trust-rules.md` for thresholds and scope.
 - Quote only numbers printed by `scripts/evaluate.py`.
 - Dev users, static JWT secret and default tokens are for the demo; production mode refuses default secrets.

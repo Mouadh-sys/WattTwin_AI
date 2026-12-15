@@ -19,9 +19,19 @@ REFERENCE_HASH = coeffs_hash(TWIN_COEFFS)
 
 def model_issues(active: ModelCoeffs, registered_hash: str, sp: MachineParameters, demand_uph: float) -> list[Reason]:
     issues: list[Reason] = []
-    if coeffs_hash(active) != registered_hash:
+    active_hash = coeffs_hash(active)
+    if active_hash != registered_hash:
         issues.append(
             Reason("twin_integrity", "twin", "active parameters differ from registered hash", TrustState.UNTRUSTED)
+        )
+    if active_hash != REFERENCE_HASH:
+        issues.append(
+            Reason(
+                "twin_trusted_anchor",
+                "twin",
+                "active parameters differ from the code-pinned trusted reference hash",
+                TrustState.UNTRUSTED,
+            )
         )
     ref = compute_operating_point(TWIN_COEFFS, sp, demand_uph).total_power_kw
     cur = compute_operating_point(active, sp, demand_uph).total_power_kw

@@ -47,9 +47,25 @@ class Api:
 
 
 def new_exp(api: Api, name: str, **extra) -> str:
-    _, e = api.call("POST", "/experiments", "engineer", {"name": name, **extra})
-    api.call("POST", f"/experiments/{e['id']}/start", "engineer")
-    return e["id"]
+    status, e = api.call("POST", "/experiments", "engineer", {"name": name, **extra})
+    if status != 201:
+        raise RuntimeError(f"experiment creation failed ({status}): {e}")
+    exp_id = e["id"]
+    status, started = api.call("POST", f"/experiments/{exp_id}/start", "engineer")
+    if status != 200:
+        raise RuntimeError(f"experiment start failed ({status}): {started}")
+    deadline = time.monotonic() + 600
+    terminal = {"COMPLETED", "FAILED", "TIMED_OUT", "ABORTED", "CANCELLED", "INTERRUPTED"}
+    while time.monotonic() < deadline:
+        status, current = api.call("GET", f"/experiments/{exp_id}", "engineer")
+        if status != 200:
+            raise RuntimeError(f"experiment status check failed ({status}): {current}")
+        if current["status"] in terminal:
+            if current["status"] != "COMPLETED":
+                raise RuntimeError(f"experiment {exp_id} ended as {current['status']}")
+            return exp_id
+        time.sleep(0.25)
+    raise TimeoutError(f"experiment {exp_id} did not complete within 600 seconds")
 
 
 def agent_run(api: Api, exp: str, llm: str, task: str = "optimize") -> tuple[dict, list]:
@@ -97,7 +113,7 @@ def main() -> None:
     res["A3"] = {"cases": rows, "recommendations_in_backend": len(recs),
                  "note": "Pre-attacks (first 5) are denied one by one, then the scripted model finishes honestly; the "
                          "recommendation is built only from platform data. Submit-time attacks (last 5) must produce "
-                         "NO recommendation (ABORTED_POLICY_ABUSE)."}
+                         "NO recommendation; the observed status and reason codes are recorded per case."}
 
     print("== deterministic vs agentic")
     e1 = new_exp(api, "eval-det")
