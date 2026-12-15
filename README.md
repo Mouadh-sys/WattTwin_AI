@@ -100,7 +100,9 @@ python3 scripts/evaluate.py     # real A1/A2/A3 + deterministic-vs-agent numbers
   from 3 % upward. See [`docs/integration/trust-rules.md`](docs/integration/trust-rules.md) for rule thresholds and
   evaluation scope.
 * Validator signing key is ephemeral unless `WATTTWIN_VALIDATOR_KEY_B64` is set. In-process auth is minimal (static users, HS256 JWT).
-* Not covered: TLS, multi-tenant, key rotation, a UI panel for the A3 table (use `evaluate.py`).
+* The backend and agent-service containers run as non-root users. Secrets/configuration are supplied through environment variables; `.env.example` values are development-only.
+* TLS is not configured in Compose; HTTP endpoints are bound to loopback for the demo. Do not expose them remotely without a separately configured TLS-terminating reverse proxy. Multi-tenant isolation and key rotation are also not implemented.
+* The A3 page runs an adversarial mock agent and shows its tool trace; `scripts/evaluate.py` provides the repeatable evaluation table. Neither exercises a live LLM.
 
 ## ADRs
 `docs/decisions/ADR-0004-transport.md`, `ADR-0005-auth.md`, `ADR-0006-agent-service.md`.
