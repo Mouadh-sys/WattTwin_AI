@@ -4,6 +4,19 @@ import type { Dashboard } from './telemetryService';
 
 export type NewExperiment = Omit<ExperimentConfiguration, 'id' | 'createdAt'>;
 
+export interface ExperimentReport {
+  title: string;
+  experiment: Experiment;
+  candidates: OptimizationCandidate[];
+  trust: Record<string, unknown>;
+  manifest: {
+    manifest: Record<string, unknown> | null;
+    verification: Record<string, boolean>;
+  };
+  recommendation: Record<string, unknown> | null;
+  limitations: string[];
+}
+
 class ExperimentService {
   public getExperiments = () => api.get<Experiment[]>('/experiments');
   public getExperimentById = (id: string) => api.get<Experiment>(`/experiments/${id}`);
@@ -21,6 +34,9 @@ class ExperimentService {
       `/experiments/${id}/manifest`
     );
   public getDashboard = (id: string) => api.get<Dashboard>(`/experiments/${id}/dashboard`);
+  public getReport = (id: string) => api.get<ExperimentReport>(`/experiments/${id}/report`);
+  public exportResults = (id: string, format: 'json' | 'csv') =>
+    api.text(`/experiments/${id}/export?format=${format}`);
 }
 
 export const experimentService = new ExperimentService();

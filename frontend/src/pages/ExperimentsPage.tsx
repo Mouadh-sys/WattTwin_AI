@@ -3,6 +3,7 @@ import { useSimulation } from '../context/SimulationContext';
 import { NewExperimentModal } from '../components/experiments/NewExperimentModal';
 import { SimulationToolbar } from '../components/factory/SimulationToolbar';
 import { Experiment, ExperimentStatus } from '../types/industrial';
+import { ExperimentReport, experimentService } from '../services/experimentService';
 import {
   FlaskConical,
   Plus,
@@ -15,6 +16,8 @@ import {
   Zap,
   TrendingDown,
   ShieldAlert,
+  FileText,
+  Download,
 } from 'lucide-react';
 
 export const ExperimentsPage: React.FC = () => {
@@ -30,6 +33,39 @@ export const ExperimentsPage: React.FC = () => {
 
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [filterStatus, setFilterStatus] = useState<string>('all');
+  const [report, setReport] = useState<ExperimentReport | null>(null);
+  const [reportLoading, setReportLoading] = useState(false);
+  const [reportError, setReportError] = useState<string | null>(null);
+
+  const showReport = async () => {
+    if (!activeExperiment) return;
+    setReportLoading(true);
+    setReportError(null);
+    try {
+      setReport(await experimentService.getReport(activeExperiment.id));
+    } catch (error) {
+      setReportError(error instanceof Error ? error.message : String(error));
+    } finally {
+      setReportLoading(false);
+    }
+  };
+
+  const downloadResults = async (format: 'json' | 'csv') => {
+    if (!activeExperiment) return;
+    setReportError(null);
+    try {
+      const contents = await experimentService.exportResults(activeExperiment.id, format);
+      const mimeType = format === 'json' ? 'application/json' : 'text/csv';
+      const url = URL.createObjectURL(new Blob([contents], { type: mimeType }));
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = `${activeExperiment.id}-report.${format}`;
+      link.click();
+      URL.revokeObjectURL(url);
+    } catch (error) {
+      setReportError(error instanceof Error ? error.message : String(error));
+    }
+  };
 
   const filteredExperiments = experiments.filter((e) => {
     if (filterStatus === 'all') return true;
@@ -86,6 +122,25 @@ export const ExperimentsPage: React.FC = () => {
             </div>
 
             <div className="flex items-center gap-3">
+              <button
+                onClick={showReport}
+                disabled={reportLoading}
+                className="px-3 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-medium flex items-center gap-1.5 transition-colors disabled:opacity-50"
+              >
+                <FileText className="w-3.5 h-3.5" /> {reportLoading ? 'Loading…' : 'View report'}
+              </button>
+              <button
+                onClick={() => downloadResults('json')}
+                className="px-3 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-medium flex items-center gap-1.5 transition-colors"
+              >
+                <Download className="w-3.5 h-3.5" /> JSON
+              </button>
+              <button
+                onClick={() => downloadResults('csv')}
+                className="px-3 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-medium flex items-center gap-1.5 transition-colors"
+              >
+                <Download className="w-3.5 h-3.5" /> CSV
+              </button>
               {activeExperiment.status !== 'RUNNING' ? (
                 <button
                   onClick={startSimulation}
@@ -178,6 +233,29 @@ export const ExperimentsPage: React.FC = () => {
             </div>
           </div>
         </div>
+      )}
+
+      {reportError && <p className="rounded border border-rose-500/30 bg-rose-950/20 p-3 text-xs text-rose-300">{reportError}</p>}
+      {report && activeExperiment?.id === report.experiment.id && (
+        <section className="rounded-xl border border-cyan-500/20 bg-[#0d131f] p-5 space-y-3">
+          <div className="flex items-center justify-between gap-3">
+            <h4 className="text-sm font-bold text-slate-100">{report.title}</h4>
+            <button onClick={() => setReport(null)} className="text-xs text-slate-400 hover:text-white">Close</button>
+          </div>
+          <p className="text-xs text-slate-400">
+            {report.experiment.status} · {report.experiment.config.scenario} · manifest intact:{' '}
+            {String(report.manifest.verification.manifestIntact)}
+          </p>
+          <div className="grid grid-cols-2 md:grid-cols-4 gap-3 text-xs font-mono">
+            <span>Energy: {report.experiment.metrics.totalEnergyKwh} kWh</span>
+            <span>Energy/unit: {report.experiment.metrics.energyPerUnitKwh} kWh/u</span>
+            <span>Throughput: {report.experiment.metrics.throughputUph} u/h</span>
+            <span>Candidates: {report.candidates.length}</span>
+          </div>
+          {report.limitations.map((limitation) => (
+            <p key={limitation} className="text-[11px] text-slate-400">{limitation}</p>
+          ))}
+        </section>
       )}
 
       {/* Experiment List & Comparison Table */}

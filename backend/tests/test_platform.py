@@ -171,6 +171,35 @@ def test_manifest_and_immutability(c, H):
     assert c.post(f"{API}/experiments/{e['id']}/start", headers=H["engineer"]).status_code == 409
 
 
+def test_experiment_report_json_and_csv_exports(c, H):
+    e = run(c, H)
+    optimized = c.post(f"{API}/experiments/{e['id']}/optimize", headers=H["engineer"])
+    assert optimized.status_code == 200
+
+    report = c.get(f"{API}/experiments/{e['id']}/report", headers=H["auditor"])
+    assert report.status_code == 200
+    data = report.json()
+    assert data["experiment"]["id"] == e["id"]
+    assert data["experiment"]["status"] == "COMPLETED"
+    assert data["candidates"]
+    assert data["manifest"]["verification"]["manifestIntact"] is True
+    assert data["limitations"]
+
+    json_export = c.get(f"{API}/experiments/{e['id']}/export?format=json", headers=H["auditor"])
+    assert json_export.status_code == 200
+    assert json_export.headers["content-disposition"].endswith(f'{e["id"]}-report.json"')
+    assert json_export.json() == data
+
+    csv_export = c.get(f"{API}/experiments/{e['id']}/export?format=csv", headers=H["auditor"])
+    assert csv_export.status_code == 200
+    assert csv_export.headers["content-type"].startswith("text/csv")
+    assert f'{e["id"]}-report.csv"' in csv_export.headers["content-disposition"]
+    lines = csv_export.text.splitlines()
+    assert lines[0].startswith("record_type,experiment_id,name,status")
+    assert any(line.startswith(f"experiment,{e['id']},") for line in lines[1:])
+    assert any(line.startswith(f"candidate,{e['id']},") for line in lines[1:])
+
+
 def test_system_services_report_unconfigured_modbus(c, H):
     services = {service["id"]: service for service in c.get(f"{API}/system/services", headers=H["engineer"]).json()}
     assert services["openplc"]["status"] == "NOT CONFIGURED"

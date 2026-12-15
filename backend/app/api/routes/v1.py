@@ -10,7 +10,7 @@ import urllib.request
 from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
-from fastapi.responses import JSONResponse, PlainTextResponse
+from fastapi.responses import JSONResponse, PlainTextResponse, Response
 from pydantic import BaseModel, Field
 from pymodbus.client import ModbusTcpClient
 from sqlalchemy import select
@@ -135,6 +135,130 @@ def optimize(exp_id: str, request: Request, db: Session = Depends(get_db), p: Pr
 def manifest(exp_id: str, db: Session = Depends(get_db), _: Principal = ANY) -> dict[str, Any]:
     e = _get(db, exp_id)
     return {"manifest": (e.run_info or {}).get("manifest"), "verification": pl.verify_manifest(e)}
+
+
+def _experiment_report(db: Session, e: Experiment) -> dict[str, Any]:
+    return {
+        "title": f"Experiment report: {e.name}",
+        "experiment": dash.view(e),
+        "candidates": dash.candidates_view(e),
+        "trust": e.trust or {},
+        "manifest": {
+            "manifest": (e.run_info or {}).get("manifest"),
+            "verification": pl.verify_manifest(e),
+        },
+        "recommendation": e.recommendation,
+        "limitations": [
+            "This report contains simulation results, not evidence from physical equipment.",
+            "Candidate outcomes are recommendations only; approval remains a separate backend action.",
+        ],
+    }
+
+
+@router.get("/experiments/{exp_id}/report")
+def experiment_report(exp_id: str, db: Session = Depends(get_db), _: Principal = ANY) -> dict[str, Any]:
+    return _experiment_report(db, _get(db, exp_id))
+
+
+@router.get("/experiments/{exp_id}/export")
+def export_experiment(
+    exp_id: str,
+    fmt: str = Query("json", alias="format", pattern="^(json|csv)$"),
+    db: Session = Depends(get_db),
+    _: Principal = ANY,
+) -> Any:
+    e = _get(db, exp_id)
+    report = _experiment_report(db, e)
+    filename = f"{e.id}-report"
+    if fmt == "json":
+        return JSONResponse(
+            report,
+            headers={"Content-Disposition": f'attachment; filename="{filename}.json"'},
+        )
+
+    fields = [
+        "record_type",
+        "experiment_id",
+        "name",
+        "status",
+        "scenario",
+        "objective",
+        "config_hash",
+        "started_at",
+        "completed_at",
+        "progress_pct",
+        "total_energy_kwh",
+        "baseline_energy_kwh",
+        "energy_per_unit_kwh",
+        "throughput_uph",
+        "quality_rate_pct",
+        "constraint_violations_count",
+        "rejected_probe_violations",
+        "candidate_id",
+        "origin",
+        "candidate_status",
+        "predicted_energy_kwh",
+        "predicted_savings_pct",
+        "predicted_throughput_uph",
+        "predicted_quality_pct",
+        "validator_passed",
+        "manifest_intact",
+    ]
+    experiment = report["experiment"]
+    metrics = experiment["metrics"]
+    config = experiment["config"]
+    rows = [
+        {
+            "record_type": "experiment",
+            "experiment_id": e.id,
+            "name": e.name,
+            "status": e.status,
+            "scenario": config["scenario"],
+            "objective": config["objective"],
+            "config_hash": e.config_hash,
+            "started_at": experiment["startedAt"],
+            "completed_at": experiment["completedAt"],
+            "progress_pct": experiment["progressPct"],
+            "total_energy_kwh": metrics["totalEnergyKwh"],
+            "baseline_energy_kwh": metrics["baselineEnergyKwh"],
+            "energy_per_unit_kwh": metrics["energyPerUnitKwh"],
+            "throughput_uph": metrics["throughputUph"],
+            "quality_rate_pct": metrics["qualityRatePct"],
+            "constraint_violations_count": metrics["constraintViolationsCount"],
+            "rejected_probe_violations": metrics["rejectedProbeViolations"],
+            "manifest_intact": report["manifest"]["verification"]["manifestIntact"],
+        }
+    ]
+    for candidate in report["candidates"]:
+        rows.append(
+            {
+                "record_type": "candidate",
+                "experiment_id": e.id,
+                "name": e.name,
+                "status": e.status,
+                "scenario": config["scenario"],
+                "objective": config["objective"],
+                "config_hash": e.config_hash,
+                "candidate_id": candidate["id"],
+                "origin": candidate["origin"],
+                "candidate_status": candidate["status"],
+                "predicted_energy_kwh": candidate["predictedEnergyKwh"],
+                "predicted_savings_pct": candidate["predictedSavingsPct"],
+                "predicted_throughput_uph": candidate["predictedThroughputUph"],
+                "predicted_quality_pct": candidate["predictedQualityPct"],
+                "validator_passed": candidate["independentValidatorPassed"],
+                "manifest_intact": report["manifest"]["verification"]["manifestIntact"],
+            }
+        )
+    out = io.StringIO()
+    writer = csv.DictWriter(out, fieldnames=fields)
+    writer.writeheader()
+    writer.writerows(rows)
+    return Response(
+        out.getvalue(),
+        media_type="text/csv",
+        headers={"Content-Disposition": f'attachment; filename="{filename}.csv"'},
+    )
 
 
 @router.get("/experiments/{exp_id}/candidates")
