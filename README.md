@@ -84,6 +84,7 @@ it is **not** OpenPLC Runtime and does not provide Modbus TCP.
 (cd backend && pytest)          # backend unit/API tests
 (cd agent-service && pytest)    # agent-service unit/API tests
 pytest tests                    # cross-service HTTP integration tests
+(cd frontend && npm test)       # frontend report/export service tests
 python3 scripts/evaluate.py     # real A1/A2/A3 + deterministic-vs-agent numbers -> evaluation_results.json
 ```
 `docs/evaluation_results_sample.json` is one real run. **Only quote numbers produced by `evaluate.py` in the report.**
