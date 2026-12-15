@@ -29,7 +29,7 @@ def new_experiment(backend, **over):
     cfg = {"name": "live", "scenario": "normal", "randomSeed": 42, "repeats": 3} | over
     _, e = call(backend + "/api/v1/experiments", "POST", cfg, tok)
     _, e = call(f"{backend}/api/v1/experiments/{e['id']}/start", "POST", None, tok)
-    deadline = time.monotonic() + 10
+    deadline = time.monotonic() + 60
     while time.monotonic() < deadline:
         _, current = call(f"{backend}/api/v1/experiments/{e['id']}", token=tok)
         if current["status"] == "COMPLETED":

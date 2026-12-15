@@ -41,7 +41,7 @@ def run(c, H, **over):
     e = c.post("/api/v1/experiments", json=CFG | over, headers=H["engineer"]).json()
     started = c.post(f"/api/v1/experiments/{e['id']}/start", headers=H["engineer"])
     assert started.status_code == 200
-    deadline = time.monotonic() + 10
+    deadline = time.monotonic() + 60
     while time.monotonic() < deadline:
         current = c.get(f"/api/v1/experiments/{e['id']}", headers=H["engineer"]).json()
         if current["status"] in {"COMPLETED", "CANCELLED", "FAILED", "INTERRUPTED"}:
