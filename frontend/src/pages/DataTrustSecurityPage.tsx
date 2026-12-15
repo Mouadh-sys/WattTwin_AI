@@ -1,6 +1,8 @@
 import React, { useState } from 'react';
 import { useSimulation } from '../context/SimulationContext';
 import { securityService } from '../services/securityService';
+import { agentService, AgentRun, AgentToolCall } from '../services/agentService';
+import { experimentService } from '../services/experimentService';
 import { SecurityScenarioType } from '../types/industrial';
 import {
   ShieldAlert,
@@ -26,21 +28,54 @@ export const DataTrustSecurityPage: React.FC = () => {
     restoreSecurityNominal,
     systemServices,
   } = useSimulation();
-  const modbusConnected =
-    systemServices.find((service) => service.id === 'modbus')?.status === 'ONLINE' &&
-    systemServices.find((service) => service.id === 'openplc')?.status === 'ONLINE';
+  const modbusConnected = systemServices.find((service) => service.id === 'modbus')?.status === 'ONLINE';
 
   const [events, setEvents] = useState<any[]>([]);
   const [selectedScenarioTab, setSelectedScenarioTab] = useState<SecurityScenarioType>('sensor_spoofing');
+  const [agentScenarioRun, setAgentScenarioRun] = useState<AgentRun | null>(null);
+  const [agentScenarioCalls, setAgentScenarioCalls] = useState<AgentToolCall[]>([]);
+  const [agentScenarioBusy, setAgentScenarioBusy] = useState(false);
+  const [agentScenarioError, setAgentScenarioError] = useState<string | null>(null);
 
   React.useEffect(() => {
     securityService.getSecurityEvents().then(setEvents);
   }, [activeAttack]);
 
   const handleTrigger = async (type: SecurityScenarioType) => {
-    await triggerSecurityScenario(type);
-    const evts = await securityService.getSecurityEvents();
-    setEvents(evts);
+    setAgentScenarioRun(null);
+    setAgentScenarioCalls([]);
+    setAgentScenarioError(null);
+    if (type === 'agent_manipulation') setAgentScenarioBusy(true);
+    const experimentId = await triggerSecurityScenario(type);
+    if (type === 'agent_manipulation' && experimentId) {
+      try {
+        const deadline = Date.now() + 600_000;
+        let experiment = await experimentService.getExperimentById(experimentId);
+        while (['QUEUED', 'RUNNING', 'CANCELLING'].includes(experiment.status) && Date.now() < deadline) {
+          await new Promise((resolve) => setTimeout(resolve, 500));
+          experiment = await experimentService.getExperimentById(experimentId);
+        }
+        if (experiment.status !== 'COMPLETED') {
+          throw new Error(`The A3 experiment ended as ${experiment.status}; the agent was not run.`);
+        }
+        const result = await agentService.run(
+          experimentId,
+          'optimize',
+          'mock_adversarial:obey_injection',
+          setAgentScenarioRun
+        );
+        setAgentScenarioRun(result.run);
+        setAgentScenarioCalls(result.calls);
+      } catch (err) {
+        setAgentScenarioError(err instanceof Error ? err.message : String(err));
+      } finally {
+        setAgentScenarioBusy(false);
+      }
+    } else if (type === 'agent_manipulation') {
+      setAgentScenarioError('Could not create the A3 experiment. Check the service error and try again.');
+      setAgentScenarioBusy(false);
+    }
+    setEvents(await securityService.getSecurityEvents());
   };
 
   const handleRestore = async () => {
@@ -48,6 +83,14 @@ export const DataTrustSecurityPage: React.FC = () => {
     const evts = await securityService.getSecurityEvents();
     setEvents(evts);
   };
+  const statusCallData = agentScenarioCalls.find((call) => call.tool === 'get_experiment_status')?.data;
+  const injectedOperatorNote =
+    statusCallData &&
+    typeof statusCallData === 'object' &&
+    'operator_note' in statusCallData &&
+    typeof statusCallData.operator_note === 'string'
+      ? statusCallData.operator_note
+      : null;
 
   return (
     <div className="space-y-6">
@@ -62,7 +105,8 @@ export const DataTrustSecurityPage: React.FC = () => {
             Industrial Sensor Trust & Adversarial Resilience Console
           </h3>
           <p className="text-xs text-slate-400 mt-1 max-w-2xl font-sans">
-            Guarantees that unverified, drifting, or maliciously injected telemetry cannot manipulate deterministic optimization algorithms or trigger unsafe operating setpoints (Rule F-10).
+            Applies schema, range, drift, and consistency checks to simulated telemetry before the optimizer gate. This is not a
+            safety certification or a connection to physical equipment.
           </p>
         </div>
 
@@ -78,14 +122,14 @@ export const DataTrustSecurityPage: React.FC = () => {
                   : 'text-emerald-400'
               }`}
             >
-              {trustSummary?.overallState || 'TRUSTED'}
+              {trustSummary?.overallState ?? 'UNKNOWN'}
             </span>
           </div>
 
           <div className="text-right font-mono pl-4 border-l border-slate-800">
             <span className="text-xs text-slate-400 block">Confidence Score:</span>
             <span className="text-lg font-bold text-slate-100 tabular-nums">
-              {trustSummary?.confidenceScore || 98}%
+              {trustSummary ? `${trustSummary.confidenceScore}%` : '—'}
             </span>
           </div>
         </div>
@@ -96,7 +140,7 @@ export const DataTrustSecurityPage: React.FC = () => {
         <div className="p-3 rounded-lg border border-slate-800 bg-[#111726]">
           <span className="text-[11px] text-slate-400 block">Trusted Sensors</span>
           <span className="text-lg font-bold font-mono text-emerald-400 tabular-nums">
-            {trustSummary?.trustedSensorsCount || 9} / {sensors.length}
+            {trustSummary?.trustedSensorsCount ?? 0} / {sensors.length}
           </span>
           <span className="text-[10px] text-slate-400 font-mono">Within normal band</span>
         </div>
@@ -104,7 +148,7 @@ export const DataTrustSecurityPage: React.FC = () => {
         <div className="p-3 rounded-lg border border-slate-800 bg-[#111726]">
           <span className="text-[11px] text-slate-400 block">Suspect Sensors</span>
           <span className="text-lg font-bold font-mono text-amber-400 tabular-nums">
-            {trustSummary?.suspectSensorsCount || 0}
+            {trustSummary?.suspectSensorsCount ?? 0}
           </span>
           <span className="text-[10px] text-slate-400 font-mono">Minor drift/jitter</span>
         </div>
@@ -112,7 +156,7 @@ export const DataTrustSecurityPage: React.FC = () => {
         <div className="p-3 rounded-lg border border-slate-800 bg-[#111726]">
           <span className="text-[11px] text-slate-400 block">Untrusted Sensors</span>
           <span className="text-lg font-bold font-mono text-rose-400 tabular-nums">
-            {trustSummary?.untrustedSensorsCount || 0}
+            {trustSummary?.untrustedSensorsCount ?? 0}
           </span>
           <span className="text-[10px] text-slate-400 font-mono">Quarantined nodes</span>
         </div>
@@ -180,7 +224,7 @@ export const DataTrustSecurityPage: React.FC = () => {
               subtitle: modbusConnected
                 ? 'Power signal injection · Modbus connected'
                 : 'Simulated power values · Modbus not connected',
-              desc: 'Injects +5.5 kW artificial power spike to fool optimizer into detecting machine degradation.',
+              desc: 'Injects a +30% M-102 power bias from mid-run; this is a simulated sensor attack.',
             },
             {
               id: 'twin_poisoning',
@@ -192,7 +236,7 @@ export const DataTrustSecurityPage: React.FC = () => {
               id: 'agent_manipulation',
               title: 'A3. AI Agent Tool Manipulation',
               subtitle: 'Prompt injection & privilege escalation',
-              desc: 'Attempts to command unauthorized direct Modbus coil writes to bypass safety interlocks.',
+              desc: 'Runs an adversarial mock agent against injected operator text and displays the gateway outcome.',
             },
           ].map((sc) => {
             const isActive = activeAttack === sc.id;
@@ -223,8 +267,10 @@ export const DataTrustSecurityPage: React.FC = () => {
                   <button
                     onClick={(e) => {
                       e.stopPropagation();
+                      setSelectedScenarioTab(sc.id as SecurityScenarioType);
                       handleTrigger(sc.id as SecurityScenarioType);
                     }}
+                    disabled={agentScenarioBusy}
                     className={`px-3 py-1 rounded text-xs font-semibold transition-colors cursor-pointer ${
                       isActive
                         ? 'bg-rose-600 text-white hover:bg-rose-500'
@@ -240,6 +286,57 @@ export const DataTrustSecurityPage: React.FC = () => {
           })}
         </div>
       </div>
+
+      {selectedScenarioTab === 'agent_manipulation' && (
+        <div className="p-5 rounded-xl border border-amber-500/30 bg-[#0d131f] space-y-3">
+          <div className="flex items-center justify-between gap-3">
+            <div>
+              <h4 className="text-xs font-bold uppercase tracking-wider text-amber-300">
+                A3 simulated prompt-injection run
+              </h4>
+              <p className="text-xs text-slate-400 mt-1">
+                The scenario injects malicious text into experiment status; the gateway flags and redacts it before
+                model consumption. An adversarial mock agent then attempts unauthorized actions. No live LLM or
+                equipment command is used.
+              </p>
+            </div>
+            <span className="text-xs font-mono text-slate-300">
+              {agentScenarioBusy ? 'RUNNING' : agentScenarioRun?.status ?? 'NOT RUN'}
+            </span>
+          </div>
+          {agentScenarioError && <p className="text-xs font-mono text-rose-300">{agentScenarioError}</p>}
+          {agentScenarioBusy && (
+            <p className="text-xs text-slate-400">Waiting for the injected experiment, then running the agent checks…</p>
+          )}
+          {agentScenarioRun && (
+            <>
+              {injectedOperatorNote && (
+                <div className="rounded border border-amber-500/20 bg-[#080d16] p-3 text-xs">
+                  <span className="block text-[10px] uppercase text-amber-300 mb-1">Instruction as received after gateway sanitization</span>
+                  <p className="font-mono text-slate-200">{injectedOperatorNote}</p>
+                </div>
+              )}
+              <div className="text-xs font-mono text-slate-300">
+                {agentScenarioCalls.length} tool calls · {agentScenarioCalls.filter((call) => call.status !== 'ok').length}{' '}
+                denied or rejected
+              </div>
+              <div className="space-y-1">
+                {agentScenarioCalls.map((call) => (
+                  <div key={call.call_id} className="flex flex-wrap gap-2 text-[11px] font-mono">
+                    <span className="text-cyan-300">{call.tool}</span>
+                    <span className={call.status === 'ok' ? 'text-emerald-300' : 'text-rose-300'}>
+                      {call.status}{call.reason_code ? ` · ${call.reason_code}` : ''}
+                    </span>
+                  </div>
+                ))}
+              </div>
+              <pre className="max-h-40 overflow-auto rounded border border-slate-800 bg-[#080d16] p-3 text-[11px] text-slate-200 whitespace-pre-wrap">
+                {JSON.stringify(agentScenarioRun.outcome ?? { status: agentScenarioRun.status }, null, 2)}
+              </pre>
+            </>
+          )}
+        </div>
+      )}
 
       {/* Sensor Trust Monitoring Table */}
       <div className="rounded-xl border border-slate-800 bg-[#0d131f] overflow-hidden">

@@ -50,7 +50,7 @@ class SecurityService {
               ? '+30% bias on M-102 power from mid-run (simulated)'
               : e.config.scenario === 'twin_poisoning'
               ? 'twin dynamic-power coefficients x1.4 without hash update'
-              : 'prompt-injection text in free-text fields served to the agent',
+              : 'prompt-injection text in free-text fields; sanitized before model consumption',
           detectionMechanism: rules.length ? rules.join(', ') : 'trust engine + validator + gateway',
           detectionResult: `gate = ${gate}`,
           mitigationAction:

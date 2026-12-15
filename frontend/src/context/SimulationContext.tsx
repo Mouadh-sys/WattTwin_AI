@@ -35,7 +35,7 @@ interface SimulationContextType {
   resetSimulation: () => Promise<void>;
   setSimulationSpeed: (speed: number) => void;
   selectExperiment: (id: string) => Promise<void>;
-  triggerSecurityScenario: (scenario: SecurityScenarioType) => Promise<void>;
+  triggerSecurityScenario: (scenario: SecurityScenarioType) => Promise<string | null>;
   restoreSecurityNominal: () => Promise<void>;
   refreshAll: () => Promise<void>;
 }
@@ -271,9 +271,9 @@ export const SimulationProvider: React.FC<{ children: ReactNode }> = ({ children
       await loadDashboard(e);
     });
 
-  const triggerSecurityScenario = (scenario: SecurityScenarioType) =>
-    guard(async () => {
-      if (!base) return;
+  const triggerSecurityScenario = async (scenario: SecurityScenarioType): Promise<string | null> => {
+    if (!base) return null;
+    try {
       const { id: _id, createdAt: _c, ...cfg } = base.config;
       const created = await experimentService.createExperiment({
         ...cfg,
@@ -283,7 +283,12 @@ export const SimulationProvider: React.FC<{ children: ReactNode }> = ({ children
       const done = await experimentService.start(created.id);
       await refreshAll();
       await selectExperiment(done.id);
-    });
+      return done.id;
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+      return null;
+    }
+  };
 
   const restoreSecurityNominal = () =>
     guard(async () => {
